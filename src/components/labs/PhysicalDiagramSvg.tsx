@@ -75,13 +75,13 @@ export function PhysicalDiagramSvg({ target, state }: PhysicalDiagramSvgProps) {
             Cổng I/O Sau
           </text>
           {/* CPU LGA Socket */}
-          <rect x="135" y="68" width="95" height="95" rx="6" fill="#1e293b" stroke="#94a3b8" strokeWidth="2" />
-          <rect x="148" y="81" width="69" height="69" rx="3" fill="#cbd5e1" opacity="0.2" />
-          <polygon points="145,153 157,153 145,141" fill="#facc15" />
-          <text x="182" y="114" textAnchor="middle" fill="#f8fafc" fontSize="11" fontWeight="bold">
+          <rect x="135" y="66" width="95" height="92" rx="6" fill="#1e293b" stroke="#94a3b8" strokeWidth="2" />
+          <rect x="148" y="79" width="69" height="66" rx="3" fill="#cbd5e1" opacity="0.2" />
+          <polygon points="145,150 157,150 145,138" fill="#facc15" />
+          <text x="182" y="110" textAnchor="middle" fill="#f8fafc" fontSize="11" fontWeight="bold">
             Socket CPU
           </text>
-          <text x="182" y="128" textAnchor="middle" fill="#facc15" fontSize="9">
+          <text x="182" y="124" textAnchor="middle" fill="#facc15" fontSize="9">
             Pin 1 ▲ Vàng
           </text>
           {/* CPU_FAN 4-Pin Header */}
@@ -90,13 +90,13 @@ export function PhysicalDiagramSvg({ target, state }: PhysicalDiagramSvgProps) {
             ② Chân CPU_FAN (4 kim)
           </text>
           {/* 4 RAM Slots A1 A2 B1 B2 */}
-          {[305, 326, 347, 368].map((rx, idx) => (
+          {[300, 321, 342, 363].map((rx, idx) => (
             <g key={rx}>
               <rect
                 x={rx}
                 y="62"
                 width="13"
-                height="122"
+                height="120"
                 rx="2"
                 fill={idx === 1 || idx === 3 ? '#0284c7' : '#334155'}
                 stroke="#94a3b8"
@@ -107,32 +107,35 @@ export function PhysicalDiagramSvg({ target, state }: PhysicalDiagramSvgProps) {
               </text>
             </g>
           ))}
-          <text x="342" y="198" textAnchor="middle" fill="#38bdf8" fontSize="9.5" fontWeight="bold">
+          <text x="338" y="198" textAnchor="middle" fill="#38bdf8" fontSize="9.5" fontWeight="bold">
             ③ Khe RAM (Ưu tiên A2+B2)
           </text>
           {/* 24-Pin ATX Connector */}
-          <rect x="468" y="92" width="24" height="86" rx="3" fill="#090d16" stroke="#f59e0b" strokeWidth="2" />
-          <text x="458" y="138" textAnchor="end" fill="#f59e0b" fontSize="10" fontWeight="bold">
-            ④ Lỗ 24-Pin ATX →
+          <rect x="478" y="92" width="24" height="86" rx="3" fill="#090d16" stroke="#f59e0b" strokeWidth="2" />
+          <text x="470" y="129" textAnchor="end" fill="#f59e0b" fontSize="9.5" fontWeight="bold">
+            ④ Lỗ 24-Pin
+          </text>
+          <text x="470" y="143" textAnchor="end" fill="#f59e0b" fontSize="9.5" fontWeight="bold">
+            ATX Main →
           </text>
           {/* M.2 NVMe Slot */}
-          <rect x="135" y="182" width="125" height="22" rx="3" fill="#0f172a" stroke="#06b6d4" strokeWidth="1.5" />
-          <circle cx="250" cy="193" r="4" fill="#cbd5e1" />
-          <text x="195" y="197" textAnchor="middle" fill="#22d3ee" fontSize="9.5" fontWeight="bold">
+          <text x="197" y="177" textAnchor="middle" fill="#22d3ee" fontSize="9.5" fontWeight="bold">
             ⑤ Khe SSD M.2 NVMe + Ốc
           </text>
+          <rect x="135" y="183" width="125" height="20" rx="3" fill="#0f172a" stroke="#06b6d4" strokeWidth="1.5" />
+          <circle cx="249" cy="193" r="4" fill="#cbd5e1" />
           {/* PCIe x16 Slot */}
-          <rect x="115" y="222" width="185" height="18" rx="3" fill="#cbd5e1" stroke="#38bdf8" strokeWidth="2" />
-          <rect x="300" y="222" width="16" height="18" rx="2" fill="#38bdf8" />
-          <text x="210" y="253" textAnchor="middle" fill="#f8fafc" fontSize="10" fontWeight="bold">
-            ⑥ Khe PCIe x16 Bọc thép (Cắm Card RTX + Chốt đuôi)
+          <rect x="135" y="220" width="185" height="18" rx="3" fill="#cbd5e1" stroke="#38bdf8" strokeWidth="2" />
+          <rect x="320" y="220" width="16" height="18" rx="2" fill="#38bdf8" />
+          <text x="235" y="253" textAnchor="middle" fill="#f8fafc" fontSize="9.5" fontWeight="bold">
+            ⑥ Khe PCIe x16 Bọc thép (Cắm Card RTX)
           </text>
           {/* CMOS Battery */}
-          <circle cx="88" cy="242" r="18" fill="#cbd5e1" stroke="#64748b" strokeWidth="2" />
-          <text x="88" y="245" textAnchor="middle" fill="#0f172a" fontSize="8" fontWeight="bold">
+          <circle cx="76" cy="240" r="18" fill="#cbd5e1" stroke="#64748b" strokeWidth="2" />
+          <text x="76" y="243" textAnchor="middle" fill="#0f172a" fontSize="8" fontWeight="bold">
             CR2032
           </text>
-          <text x="88" y="272" textAnchor="middle" fill="#94a3b8" fontSize="8.5">
+          <text x="76" y="271" textAnchor="middle" fill="#94a3b8" fontSize="8.5">
             Pin CMOS
           </text>
           {/* F_PANEL & EZ Debug LEDs */}
@@ -442,25 +445,37 @@ export function PhysicalDiagramSvg({ target, state }: PhysicalDiagramSvgProps) {
         </div>
         <svg viewBox="0 0 520 175" className="w-full h-auto rounded-xl bg-[#07101f] border border-slate-800">
           {/* HDMI Plug Cross Section */}
-          <rect x="25" y="25" width="215" height="125" rx="8" fill="#0f172a" stroke="#22c55e" />
-          <text x="132" y="47" textAnchor="middle" fill="#22c55e" fontSize="11" fontWeight="bold">
+          <rect x="20" y="25" width="215" height="125" rx="8" fill="#0f172a" stroke="#22c55e" />
+          <text x="127" y="47" textAnchor="middle" fill="#22c55e" fontSize="11" fontWeight="bold">
             Đầu Cắm HDMI 19 Chân
           </text>
-          <polygon points="72,72 192,72 192,98 176,112 88,112 72,98" fill="#334155" stroke="#e2e8f0" strokeWidth="2.5" />
-          <rect x="92" y="88" width="80" height="6" rx="2" fill="#facc15" />
-          <text x="132" y="134" textAnchor="middle" fill="#cbd5e1" fontSize="9">
-            Hình thang vát 2 góc dưới → Cắm 1 chiều duy nhất
+          <polygon points="67,72 187,72 187,98 171,112 83,112 67,98" fill="#334155" stroke="#e2e8f0" strokeWidth="2.5" />
+          <rect x="87" y="88" width="80" height="6" rx="2" fill="#facc15" />
+          <text x="127" y="134" textAnchor="middle" fill="#cbd5e1" fontSize="9">
+            Hình thang vát 2 góc → Cắm 1 chiều duy nhất
           </text>
 
           {/* Right: Rear Case Bracket Comparison */}
-          <rect x="270" y="25" width="225" height="125" rx="8" fill="#0f172a" stroke="#38bdf8" />
-          <rect x="295" y="40" width="54" height="32" rx="4" fill="#1e293b" stroke={!state.hdmiInGpu && state.hdmiPlugged ? '#ef4444' : '#64748b'} strokeWidth="2" />
-          <text x="360" y="59" fill="#f87171" fontSize="9.5" fontWeight="bold">
-            ✖ Lỗ HDMI Mainboard (BỎ QUA khi có RTX!)
+          <rect x="250" y="25" width="250" height="125" rx="8" fill="#0f172a" stroke="#38bdf8" />
+          <rect x="266" y="40" width="50" height="32" rx="4" fill="#1e293b" stroke={!state.hdmiInGpu && state.hdmiPlugged ? '#ef4444' : '#64748b'} strokeWidth="2" />
+          <text x="291" y="60" textAnchor="middle" fill="#94a3b8" fontSize="8" fontWeight="bold">
+            HDMI
           </text>
-          <rect x="295" y="95" width="68" height="34" rx="4" fill="#064e3b" stroke="#22c55e" strokeWidth="2.5" />
-          <text x="372" y="114" fill="#4ade80" fontSize="10" fontWeight="bold">
-            ✓ Lỗ HDMI Card RTX (CẮM VÀO ĐÂY!)
+          <text x="326" y="53" fill="#f87171" fontSize="9.5" fontWeight="bold">
+            ✖ Lỗ HDMI Mainboard
+          </text>
+          <text x="326" y="67" fill="#fca5a5" fontSize="8.5">
+            (BỎ QUA khi đã gắn Card RTX!)
+          </text>
+          <rect x="266" y="95" width="50" height="34" rx="4" fill="#064e3b" stroke="#22c55e" strokeWidth="2.5" />
+          <text x="291" y="116" textAnchor="middle" fill="#4ade80" fontSize="8" fontWeight="bold">
+            RTX
+          </text>
+          <text x="326" y="109" fill="#4ade80" fontSize="10" fontWeight="bold">
+            ✓ Lỗ HDMI Card RTX
+          </text>
+          <text x="326" y="123" fill="#86efac" fontSize="8.5">
+            (CẮM VÀO ĐÂY — Xuất hình chuẩn)
           </text>
         </svg>
       </div>
