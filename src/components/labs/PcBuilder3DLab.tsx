@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
+  ArrowRight,
   Cable,
   CheckCircle2,
   Cpu,
@@ -9,6 +10,8 @@ import {
   EyeOff,
   GripVertical,
   Hand,
+  Maximize2,
+  Minimize2,
   Monitor,
   Power,
   RotateCcw,
@@ -115,10 +118,72 @@ function disposeObject3D(obj: THREE.Object3D) {
   });
 }
 
+const WIRE_ROUTE_GUIDE: Record<
+  WireActionId,
+  {
+    title: string;
+    stepFrom: string;
+    stepPath: string;
+    stepHole: string;
+    camPos: [number, number, number];
+    camTarget: [number, number, number];
+  }
+> = {
+  wire24Pin: {
+    title: 'Dây 1: Cáp nguồn chính 24-Pin ATX',
+    stepFrom: '① Nguồn PSU đáy Case',
+    stepPath: '② Luồn mặt sau → chui khe cao su phải',
+    stepHole: '③ Cắm thẳng vào ◎ Lỗ 24-Pin ATX (khớp lẫy nhựa)',
+    camPos: [1.35, 3.35, 4.15],
+    camTarget: [0.35, 3.35, -0.7],
+  },
+  wireCpu8Pin: {
+    title: 'Dây 2: Cáp 8-Pin CPU EPS (4+4)',
+    stepFrom: '① Nguồn PSU đáy Case',
+    stepPath: '② Luồn ra sau lưng → chui lỗ góc trên trái',
+    stepHole: '③ Cắm ◎ Lỗ 8-Pin CPU (KHÔNG dùng dây PCIe 6+2!)',
+    camPos: [-1.45, 4.85, 3.85],
+    camTarget: [-1.95, 4.85, -0.6],
+  },
+  wireGpuPcie: {
+    title: 'Dây 3: Cáp 8-Pin VGA PCIe (6+2)',
+    stepFrom: '① Nguồn PSU đáy Case',
+    stepPath: '② Luồn lên qua rãnh tấm che khoang nguồn',
+    stepHole: '③ Ghép 6+2 pin cắm vào ◎ Lỗ 6+2 GPU (mặt trước RTX)',
+    camPos: [-0.45, 2.55, 3.85],
+    camTarget: [-0.75, 2.5, 0.0],
+  },
+  wireCpuFan: {
+    title: 'Dây 4: Cáp quạt 4-Pin PWM Tản nhiệt',
+    stepFrom: '① Quạt Tháp Tản nhiệt',
+    stepPath: '② Quấn gọn dọc mép trên tháp nhôm',
+    stepHole: '③ Cắm ◎ Chân CPU_FAN (4 kim cạnh trên CPU)',
+    camPos: [-0.7, 4.65, 3.55],
+    camTarget: [-1.05, 4.55, -0.6],
+  },
+  wireFrontPanel: {
+    title: 'Dây 5: Cụm dây Nút nguồn F_PANEL + USB 3.0',
+    stepFrom: '① Nút bấm Power nóc Case',
+    stepPath: '② Kéo dọc khay trước luồn về góc dưới phải',
+    stepHole: '③ Cắm đúng hàng kim ◎ Chân F_PANEL (góc dưới phải)',
+    camPos: [0.85, 2.25, 3.75],
+    camTarget: [0.25, 2.05, -0.7],
+  },
+  wireHdmi: {
+    title: 'Dây 6: Cáp xuất hình HDMI (Màn hình → Card)',
+    stepFrom: '① Mặt sau Màn hình Gaming',
+    stepPath: '② Đi gọn sau bàn tới mặt lưng sau Case',
+    stepHole: '③ Cắm ◎ HDMI Card RTX (DƯỚI) — tránh cổng Main ở trên!',
+    camPos: [-6.1, 3.3, 2.75],
+    camTarget: [-3.1, 3.15, -0.35],
+  },
+};
+
 export default function PcBuilder3DLab({ onLabComplete }: { onLabComplete?: () => void }) {
   const [state, setState] = useState<AssemblyState>(getDefaultAssemblyState);
   const [trayTab, setTrayTab] = useState<'parts' | 'wires'>('parts');
   const [showSideGlass, setShowSideGlass] = useState(false);
+  const [expanded3D, setExpanded3D] = useState(false);
   const [powerAttempted, setPowerAttempted] = useState(false);
   const [biosXmpOn, setBiosXmpOn] = useState(false);
   const [inspectPart, setInspectPart] = useState<InspectTargetId | null>(null);
@@ -134,6 +199,10 @@ export default function PcBuilder3DLab({ onLabComplete }: { onLabComplete?: () =
   const mountRef = useRef<HTMLDivElement | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const savedCameraRef = useRef<{ pos: [number, number, number]; target: [number, number, number] }>({
+    pos: [-0.6, 3.35, 6.9],
+    target: [-0.55, 3.15, -0.2],
+  });
 
   const bootResult = useMemo(() => evaluatePcAssembly(state), [state]);
 
@@ -228,16 +297,24 @@ export default function PcBuilder3DLab({ onLabComplete }: { onLabComplete?: () =
     scene.fog = new THREE.FogExp2(0x060b19, 0.015);
 
     const camera = new THREE.PerspectiveCamera(42, w / h, 0.1, 100);
-    camera.position.set(-4.2, 4.6, 11.6);
+    // Start zoomed into the PC Case interior (or last camera pose) so sockets & hardware are large!
+    camera.position.set(...savedCameraRef.current.pos);
     cameraRef.current = camera;
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
-    controls.target.set(0.8, 2.7, -0.2);
-    controls.minDistance = 4.2;
-    controls.maxDistance = 20;
+    controls.target.set(...savedCameraRef.current.target);
+    controls.minDistance = 1.6;
+    controls.maxDistance = 22;
     controls.update();
+    const saveCameraPose = () => {
+      savedCameraRef.current = {
+        pos: [camera.position.x, camera.position.y, camera.position.z],
+        target: [controls.target.x, controls.target.y, controls.target.z],
+      };
+    };
+    controls.addEventListener('change', saveCameraPose);
     controlsRef.current = controls;
 
     const ambient = new THREE.AmbientLight(0xe2e8f0, 1.05);
@@ -251,7 +328,7 @@ export default function PcBuilder3DLab({ onLabComplete }: { onLabComplete?: () =
     interiorLight.position.set(0, 4.2, 2.8);
     scene.add(interiorLight);
 
-    const built = buildPcScene3D(state, bootResult, showSideGlass);
+    const built = buildPcScene3D(state, bootResult, showSideGlass, heldWire);
     scene.add(built.root);
 
     const ro = new ResizeObserver(() => {
@@ -292,8 +369,14 @@ export default function PcBuilder3DLab({ onLabComplete }: { onLabComplete?: () =
 
       // Pulse target socket beacons where cables still need plugging
       built.socketBeacons.forEach((b, idx) => {
-        const s = 0.9 + 0.28 * Math.sin(elapsed * 5 + idx);
+        const s = 0.92 + 0.34 * Math.sin(elapsed * 5 + idx);
         b.scale.set(s, s, 1);
+      });
+
+      // Animate flowing luminous pulse along the active wire-routing guide path!
+      built.guideBeads.forEach((bead, idx) => {
+        const wave = 0.65 + 0.75 * Math.max(0, Math.sin(elapsed * 7 - idx * 0.65));
+        bead.scale.setScalar(wave);
       });
 
       if (frame % 3 === 0) {
@@ -330,27 +413,42 @@ export default function PcBuilder3DLab({ onLabComplete }: { onLabComplete?: () =
     return () => {
       cancelAnimationFrame(rafId);
       ro.disconnect();
+      controls.removeEventListener('change', saveCameraPose);
       controls.dispose();
       disposeObject3D(scene);
       renderer.dispose();
     };
-  }, [state, bootResult, showSideGlass]);
+  }, [state, bootResult, showSideGlass, heldWire]);
 
-  const handleCameraPreset = (preset: 'desk' | 'inside' | 'rear') => {
+  const setCameraPose = (pos: [number, number, number], target: [number, number, number]) => {
+    savedCameraRef.current = { pos, target };
     const cam = cameraRef.current;
     const ctrl = controlsRef.current;
     if (!cam || !ctrl) return;
-    if (preset === 'desk') {
-      ctrl.target.set(0.8, 2.7, -0.2);
-      cam.position.set(-4.2, 4.6, 11.6);
-    } else if (preset === 'inside') {
-      ctrl.target.set(-0.7, 3.1, -0.2);
-      cam.position.set(-0.3, 3.4, 7.2);
-    } else {
-      ctrl.target.set(-0.8, 2.7, -0.3);
-      cam.position.set(-8.6, 3.6, 2.6);
-    }
+    ctrl.target.set(...target);
+    cam.position.set(...pos);
     ctrl.update();
+  };
+
+  const handleCameraPreset = (preset: 'desk' | 'inside' | 'rightSockets' | 'cpuSockets' | 'rear') => {
+    if (preset === 'desk') {
+      setCameraPose([-3.4, 4.4, 10.6], [1.2, 2.7, -0.2]);
+    } else if (preset === 'inside') {
+      setCameraPose([-0.6, 3.35, 6.4], [-0.55, 3.15, -0.2]);
+    } else if (preset === 'rightSockets') {
+      setCameraPose([1.45, 2.95, 3.7], [0.35, 2.85, -0.7]);
+    } else if (preset === 'cpuSockets') {
+      setCameraPose([-1.1, 4.8, 3.65], [-1.35, 4.75, -0.6]);
+    } else {
+      setCameraPose([-6.1, 3.3, 2.75], [-3.1, 3.15, -0.35]);
+    }
+  };
+
+  const focusWireCamera = (wireId: WireActionId) => {
+    const guide = WIRE_ROUTE_GUIDE[wireId];
+    if (!guide) return;
+    setShowSideGlass(false);
+    setCameraPose([...guide.camPos], [...guide.camTarget]);
   };
 
   const adjustZoom = (factor: number) => {
@@ -358,7 +456,7 @@ export default function PcBuilder3DLab({ onLabComplete }: { onLabComplete?: () =
     const ctrl = controlsRef.current;
     if (!cam || !ctrl) return;
     const offset = cam.position.clone().sub(ctrl.target).multiplyScalar(factor);
-    if (offset.length() >= 4 && offset.length() <= 20) {
+    if (offset.length() >= 1.6 && offset.length() <= 22) {
       cam.position.copy(ctrl.target).add(offset);
       ctrl.update();
     }
@@ -366,6 +464,7 @@ export default function PcBuilder3DLab({ onLabComplete }: { onLabComplete?: () =
 
   const handlePowerOn = () => {
     setPowerAttempted(true);
+    handleCameraPreset('desk');
     if (bootResult.booted && bootResult.score === 100) {
       onLabComplete?.();
     }
@@ -374,6 +473,8 @@ export default function PcBuilder3DLab({ onLabComplete }: { onLabComplete?: () =
   const handleBuildPerfect = () => {
     setState(getCompleteAssemblyState());
     setPowerAttempted(true);
+    setHeldWire(null);
+    handleCameraPreset('desk');
     onLabComplete?.();
   };
 
@@ -436,13 +537,51 @@ export default function PcBuilder3DLab({ onLabComplete }: { onLabComplete?: () =
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
+            onClick={() => setExpanded3D((v) => !v)}
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-bold ${
+              expanded3D ? 'bg-amber-500 text-slate-950' : 'bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/40'
+            }`}
+          >
+            {expanded3D ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+            {expanded3D ? 'Thu gọn khung' : 'Phóng to Rộng'}
+          </button>
+          <button
+            type="button"
             onClick={() => setShowSideGlass((v) => !v)}
             className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold ${
               showSideGlass ? 'bg-sky-500 text-white' : 'bg-slate-800 hover:bg-slate-700 text-emerald-300'
             }`}
           >
             {showSideGlass ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-            {showSideGlass ? 'Đang đóng kính' : 'Mở kính hông'}
+            {showSideGlass ? 'Đóng kính' : 'Mở kính'}
+          </button>
+          <button
+            type="button"
+            onClick={() => handleCameraPreset('inside')}
+            className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 font-semibold"
+          >
+            Toàn Bo mạch
+          </button>
+          <button
+            type="button"
+            onClick={() => handleCameraPreset('rightSockets')}
+            className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 font-semibold"
+          >
+            Soi Lỗ 24P/F_PANEL
+          </button>
+          <button
+            type="button"
+            onClick={() => handleCameraPreset('cpuSockets')}
+            className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 font-semibold"
+          >
+            Soi 8P CPU/Quạt
+          </button>
+          <button
+            type="button"
+            onClick={() => handleCameraPreset('rear')}
+            className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 font-semibold"
+          >
+            Mặt sau (HDMI)
           </button>
           <button
             type="button"
@@ -453,22 +592,8 @@ export default function PcBuilder3DLab({ onLabComplete }: { onLabComplete?: () =
           </button>
           <button
             type="button"
-            onClick={() => handleCameraPreset('inside')}
-            className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 font-medium"
-          >
-            Soi kỹ Mainboard
-          </button>
-          <button
-            type="button"
-            onClick={() => handleCameraPreset('rear')}
-            className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 font-medium"
-          >
-            Mặt sau (PSU/HDMI)
-          </button>
-          <button
-            type="button"
             aria-label="Phóng to 3D"
-            onClick={() => adjustZoom(0.84)}
+            onClick={() => adjustZoom(0.78)}
             className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700"
           >
             <ZoomIn className="w-3.5 h-3.5" />
@@ -476,7 +601,7 @@ export default function PcBuilder3DLab({ onLabComplete }: { onLabComplete?: () =
           <button
             type="button"
             aria-label="Thu nhỏ 3D"
-            onClick={() => adjustZoom(1.2)}
+            onClick={() => adjustZoom(1.22)}
             className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700"
           >
             <ZoomOut className="w-3.5 h-3.5" />
@@ -499,7 +624,11 @@ export default function PcBuilder3DLab({ onLabComplete }: { onLabComplete?: () =
             handleDropTokenOnBackdrop(raw);
             setDraggedToken(null);
           }}
-          className={`xl:col-span-7 relative h-[460px] sm:h-[520px] rounded-2xl border-2 overflow-hidden bg-slate-950 transition ${
+          className={`${
+            expanded3D
+              ? 'xl:col-span-12 h-[640px] sm:h-[740px]'
+              : 'xl:col-span-8 h-[560px] sm:h-[640px]'
+          } relative rounded-2xl border-2 overflow-hidden bg-slate-950 transition ${
             dragOverCase ? 'border-cyan-400 ring-4 ring-cyan-500/30' : 'border-slate-800'
           }`}
         >
@@ -612,10 +741,55 @@ export default function PcBuilder3DLab({ onLabComplete }: { onLabComplete?: () =
               Bước 1: Kéo <strong>1. Mainboard B760M</strong> từ bên phải vào Thùng Case 3D!
             </div>
           )}
+
+          {/* Active Wire Routing Guide HUD inside 3D Viewport */}
+          {heldWire && WIRE_ROUTE_GUIDE[heldWire] && (
+            <div className="pointer-events-auto absolute bottom-3 left-3 right-3 rounded-2xl bg-slate-950/95 border border-cyan-400/70 p-3 shadow-2xl backdrop-blur-md flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-1 min-w-0 flex-1">
+                <div className="text-xs font-extrabold text-cyan-300 flex items-center gap-1.5">
+                  <Cable className="w-3.5 h-3.5" />
+                  Đường đi dây đang phát sáng trên 3D — {WIRE_ROUTE_GUIDE[heldWire].title}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-100">
+                  <span className="px-2 py-0.5 rounded bg-sky-500/20 text-sky-200 font-semibold">
+                    {WIRE_ROUTE_GUIDE[heldWire].stepFrom}
+                  </span>
+                  <ArrowRight className="w-3 h-3 text-slate-400 shrink-0" />
+                  <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-200 font-semibold">
+                    {WIRE_ROUTE_GUIDE[heldWire].stepPath}
+                  </span>
+                  <ArrowRight className="w-3 h-3 text-slate-400 shrink-0" />
+                  <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-200 font-bold">
+                    {WIRE_ROUTE_GUIDE[heldWire].stepHole}
+                  </span>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setInspectPart(heldWire)}
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-sky-500 text-sky-300 hover:text-white text-xs font-bold inline-flex items-center gap-1"
+                >
+                  <Search className="w-3.5 h-3.5" /> Soi lỗ 2D
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHeldWire(null)}
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-500 text-slate-200 text-xs font-bold"
+                >
+                  Thả dây
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Right: 2-Tab Assembly Tray (7 Hardware Parts + 6 Individual Cables) */}
-        <div className="xl:col-span-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70 p-4 space-y-3">
+        <div
+          className={`${
+            expanded3D ? 'xl:col-span-12' : 'xl:col-span-4'
+          } rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70 p-4 space-y-3`}
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-200/80 dark:bg-slate-900 flex-1">
               <button
@@ -629,7 +803,11 @@ export default function PcBuilder3DLab({ onLabComplete }: { onLabComplete?: () =
               </button>
               <button
                 type="button"
-                onClick={() => setTrayTab('wires')}
+                onClick={() => {
+                  setTrayTab('wires');
+                  setShowSideGlass(false);
+                  handleCameraPreset('inside');
+                }}
                 className={`py-1.5 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 ${
                   trayTab === 'wires' ? 'bg-amber-500 text-slate-950' : 'text-slate-600 dark:text-slate-300'
                 }`}
@@ -647,7 +825,7 @@ export default function PcBuilder3DLab({ onLabComplete }: { onLabComplete?: () =
           </div>
 
           {trayTab === 'parts' ? (
-            <div className="space-y-2 max-h-[385px] overflow-y-auto pr-1">
+            <div className="space-y-2 max-h-[505px] overflow-y-auto pr-1">
               {HARDWARE_TRAY.map((item) => {
                 const isInstalled = state.installed[item.id];
                 return (
@@ -700,7 +878,7 @@ export default function PcBuilder3DLab({ onLabComplete }: { onLabComplete?: () =
               })}
             </div>
           ) : (
-            <div className="space-y-2 max-h-[385px] overflow-y-auto pr-1">
+            <div className="space-y-2 max-h-[505px] overflow-y-auto pr-1">
               {socketHoles.length === 0 && (
                 <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-700 dark:text-amber-300">
                   Hãy lắp ít nhất <strong>Mainboard</strong> ở Tab Linh kiện để lộ ra các lỗ chân cắm dây trên bo mạch!
@@ -745,6 +923,7 @@ export default function PcBuilder3DLab({ onLabComplete }: { onLabComplete?: () =
                       const tok = `wire:${wire.id}`;
                       setDraggedToken(tok);
                       setHeldWire(wire.id);
+                      focusWireCamera(wire.id);
                       e.dataTransfer.setData('text/plain', tok);
                     }}
                     onDragEnd={() => {
@@ -757,7 +936,9 @@ export default function PcBuilder3DLab({ onLabComplete }: { onLabComplete?: () =
                         toggleWirePlug(wire.id, false);
                         setWireFeedback({ kind: 'warn', text: `Đã rút ${wire.name} ra khỏi lỗ cắm.` });
                       } else {
-                        setHeldWire(isHolding ? null : wire.id);
+                        const nextWire = isHolding ? null : wire.id;
+                        setHeldWire(nextWire);
+                        if (nextWire) focusWireCamera(nextWire);
                       }
                     }}
                     className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border transition cursor-grab active:cursor-grabbing ${

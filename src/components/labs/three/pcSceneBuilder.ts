@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { AssemblyPartId, AssemblyState, BootResult, SocketHoleId } from '../../../data/pcCatalog';
+import type { AssemblyPartId, AssemblyState, BootResult, SocketHoleId, WireActionId } from '../../../data/pcCatalog';
 
 export interface PcPinAnchor {
   partId: AssemblyPartId;
@@ -21,6 +21,7 @@ export interface BuiltPcScene {
   spinningFans: THREE.Object3D[];
   rgbMeshes: THREE.Mesh[];
   socketBeacons: THREE.Mesh[];
+  guideBeads: THREE.Mesh[];
   anchors: PcPinAnchor[];
   socketHoles: SocketHoleAnchor[];
 }
@@ -279,23 +280,96 @@ function addSocketBeacon(
   color = 0xf59e0b,
 ) {
   const beacon = new THREE.Mesh(
-    new THREE.RingGeometry(0.11, 0.17, 20),
-    new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.9 }),
+    new THREE.RingGeometry(0.14, 0.23, 24),
+    new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.92 }),
   );
   beacon.position.set(x, y, z);
   parent.add(beacon);
   socketBeacons.push(beacon);
 }
 
+function addSocketPinGrid(
+  parent: THREE.Object3D,
+  x: number,
+  y: number,
+  z: number,
+  cols: number,
+  rows: number,
+  dx: number,
+  dy: number,
+  color = 0xfacc15,
+  isHole = true,
+) {
+  for (let r = 0; r < rows; r += 1) {
+    for (let c = 0; c < cols; c += 1) {
+      const px = x + (c - (cols - 1) / 2) * dx;
+      const py = y + (r - (rows - 1) / 2) * dy;
+      addBox(
+        parent,
+        dx * 0.55,
+        dy * 0.55,
+        isHole ? 0.04 : 0.09,
+        isHole ? 0x1e293b : color,
+        px,
+        py,
+        isHole ? z : z + 0.03,
+        {
+          emissive: isHole ? color : 0x000000,
+          emissiveIntensity: isHole ? 0.25 : 0,
+          metalness: isHole ? 0.3 : 0.95,
+        },
+      );
+    }
+  }
+}
+
+function addRoutingGuide(
+  parent: THREE.Object3D,
+  guideBeads: THREE.Mesh[],
+  points: THREE.Vector3[],
+  color: number,
+) {
+  const curve = new THREE.CatmullRomCurve3(points);
+  const tubeGeo = new THREE.TubeGeometry(curve, 36, 0.038, 8, false);
+  const tubeMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.45 });
+  parent.add(new THREE.Mesh(tubeGeo, tubeMat));
+
+  // Source origin ring
+  const start = points[0];
+  const originRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.16, 0.24, 24),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.9 }),
+  );
+  originRing.position.copy(start);
+  parent.add(originRing);
+
+  // Flowing directional guide beads along the wire route
+  const beadGeo = new THREE.SphereGeometry(0.068, 12, 12);
+  const steps = 14;
+  for (let i = 0; i <= steps; i += 1) {
+    const t = i / steps;
+    const pt = curve.getPointAt(t);
+    const bead = new THREE.Mesh(
+      beadGeo,
+      new THREE.MeshBasicMaterial({ color: i === steps ? 0x22c55e : color, transparent: true, opacity: 0.9 }),
+    );
+    bead.position.copy(pt);
+    parent.add(bead);
+    guideBeads.push(bead);
+  }
+}
+
 export function buildPcScene3D(
   state: AssemblyState,
   boot: BootResult,
   showSideGlass: boolean,
+  activeWireGuide: WireActionId | null = null,
 ): BuiltPcScene {
   const root = new THREE.Group();
   const spinningFans: THREE.Object3D[] = [];
   const rgbMeshes: THREE.Mesh[] = [];
   const socketBeacons: THREE.Mesh[] = [];
+  const guideBeads: THREE.Mesh[] = [];
   const anchors: PcPinAnchor[] = [];
   const socketHoles: SocketHoleAnchor[] = [];
 
@@ -410,12 +484,22 @@ export function buildPcScene3D(
     // M.2 Key-M Socket
     addBox(caseGrp, 0.95, 0.28, 0.08, 0x334155, -0.75, 3.08, boardZ + 0.08);
 
-    // Molded Header Housings: 24-Pin ATX (right), 8-Pin CPU EPS (top-left), CPU_FAN (above CPU), F_PANEL (bottom-right)
-    addBox(caseGrp, 0.16, 0.68, 0.2, 0x090d16, 1.15, 3.9, boardZ + 0.14);
-    addBox(caseGrp, 0.4, 0.18, 0.2, 0x090d16, -1.85, 5.12, boardZ + 0.14);
-    addBox(caseGrp, 0.24, 0.09, 0.12, 0xe2e8f0, -0.35, 4.78, boardZ + 0.11); // CPU_FAN 4-pin header
-    addBox(caseGrp, 0.44, 0.14, 0.14, 0xf59e0b, 0.9, 1.72, boardZ + 0.1); // F_PANEL pins
-    addBox(caseGrp, 0.16, 0.45, 0.16, 0x0284c7, 1.15, 2.7, boardZ + 0.13); // Blue USB 3.0 19-pin header
+    // Molded Header Housings with real visible pin-holes & protruding brass pins!
+    // 24-Pin ATX (2 cols x 12 rows right edge)
+    addBox(caseGrp, 0.22, 0.78, 0.24, 0x090d16, 1.15, 3.9, boardZ + 0.15);
+    addSocketPinGrid(caseGrp, 1.15, 3.9, boardZ + 0.27, 2, 12, 0.075, 0.058, 0xf59e0b, true);
+    // 8-Pin CPU EPS (4 cols x 2 rows top-left)
+    addBox(caseGrp, 0.44, 0.22, 0.24, 0x090d16, -1.85, 5.12, boardZ + 0.15);
+    addSocketPinGrid(caseGrp, -1.85, 5.12, boardZ + 0.27, 4, 2, 0.088, 0.08, 0x38bdf8, true);
+    // CPU_FAN 4-Pin male metal header
+    addBox(caseGrp, 0.3, 0.12, 0.14, 0xe2e8f0, -0.35, 4.78, boardZ + 0.11);
+    addSocketPinGrid(caseGrp, -0.35, 4.78, boardZ + 0.17, 4, 1, 0.062, 0.06, 0xfacc15, false);
+    // F_PANEL 9-Pin color-coded male pins (bottom-right)
+    addBox(caseGrp, 0.5, 0.18, 0.14, 0x1e293b, 0.9, 1.72, boardZ + 0.11);
+    addSocketPinGrid(caseGrp, 0.9, 1.72, boardZ + 0.17, 5, 2, 0.085, 0.065, 0xf59e0b, false);
+    // Blue USB 3.0 19-Pin header
+    addBox(caseGrp, 0.18, 0.48, 0.18, 0x0284c7, 1.15, 2.7, boardZ + 0.14);
+    addSocketPinGrid(caseGrp, 1.15, 2.7, boardZ + 0.22, 2, 6, 0.065, 0.065, 0xe2e8f0, false);
 
     // Glowing Target Beacons when wires are NOT plugged yet!
     if (!installed.cables) addSocketBeacon(caseGrp, socketBeacons, 1.15, 3.9, boardZ + 0.28, 0xf59e0b);
@@ -753,10 +837,11 @@ export function buildPcScene3D(
     createSpinningFan(caseGrp, spinningFans, rgbMeshes, 0.43, -1.42, 2.36, -0.22, 0, Math.PI / 2, 0x06b6d4, activeFans);
     createSpinningFan(caseGrp, spinningFans, rgbMeshes, 0.43, -0.25, 2.36, -0.22, 0, Math.PI / 2, 0x06b6d4, activeFans);
 
-    // 6+2 Pin PCIe Power Connector Socket + Glowing Beacon or Plugged Split Connector!
-    addBox(caseGrp, 0.32, 0.14, 0.16, 0xe2e8f0, 0.05, 2.7, 0.28);
+    // 6+2 Pin PCIe Power Connector Socket (2x4 dark square holes) + Glowing Beacon or Plugged Split Connector!
+    addBox(caseGrp, 0.36, 0.17, 0.18, 0xe2e8f0, 0.05, 2.72, 0.28);
+    addSocketPinGrid(caseGrp, 0.05, 2.72, 0.36, 4, 2, 0.075, 0.062, 0xa855f7, true);
     if (!state.gpuPowerPlugged && installed.psu) {
-      addSocketBeacon(caseGrp, socketBeacons, 0.05, 2.86, 0.34, 0xa855f7);
+      addSocketBeacon(caseGrp, socketBeacons, 0.05, 2.86, 0.36, 0xa855f7);
     } else if (state.gpuPowerPlugged && installed.psu) {
       // Split 6+2 Molded Plug Head (Purple/Black sleeved twin strands!)
       addBox(caseGrp, 0.24, 0.16, 0.18, 0x090d16, 0.01, 2.82, 0.28);
@@ -807,6 +892,85 @@ export function buildPcScene3D(
     });
   }
 
+  // ==================== 9. 3D ANIMATED CABLE ROUTING GUIDE PATHS ====================
+  if (activeWireGuide === 'wire24Pin' && installed.mainboard && !installed.cables) {
+    addRoutingGuide(
+      caseGrp,
+      guideBeads,
+      [
+        new THREE.Vector3(-0.9, 0.85, -0.45),
+        new THREE.Vector3(1.55, 1.5, -1.16),
+        new THREE.Vector3(1.55, 3.9, -1.15),
+        new THREE.Vector3(1.15, 3.9, boardZ + 0.26),
+      ],
+      0xf59e0b,
+    );
+  }
+  if (activeWireGuide === 'wireCpu8Pin' && installed.mainboard && !state.cpu8PinPlugged) {
+    addRoutingGuide(
+      caseGrp,
+      guideBeads,
+      [
+        new THREE.Vector3(-1.4, 0.9, -1.12),
+        new THREE.Vector3(-1.85, 3.2, -1.35),
+        new THREE.Vector3(-1.85, 5.28, -1.12),
+        new THREE.Vector3(-1.85, 5.14, boardZ + 0.26),
+      ],
+      0x38bdf8,
+    );
+  }
+  if (activeWireGuide === 'wireGpuPcie' && installed.mainboard && installed.gpu && !state.gpuPowerPlugged) {
+    addRoutingGuide(
+      caseGrp,
+      guideBeads,
+      [
+        new THREE.Vector3(-0.9, 0.9, 0.25),
+        new THREE.Vector3(0.05, 1.48, 0.35),
+        new THREE.Vector3(0.25, 2.25, 0.62),
+        new THREE.Vector3(0.05, 2.84, 0.34),
+      ],
+      0xa855f7,
+    );
+  }
+  if (activeWireGuide === 'wireCpuFan' && installed.mainboard && installed.cooler && !state.wireCpuFanPlugged) {
+    addRoutingGuide(
+      caseGrp,
+      guideBeads,
+      [
+        new THREE.Vector3(-0.18, 4.48, boardZ + 0.72),
+        new THREE.Vector3(-0.22, 4.88, boardZ + 0.48),
+        new THREE.Vector3(-0.35, 4.78, boardZ + 0.2),
+      ],
+      0x22c55e,
+    );
+  }
+  if (activeWireGuide === 'wireFrontPanel' && installed.mainboard && !state.frontPanelWired) {
+    addRoutingGuide(
+      caseGrp,
+      guideBeads,
+      [
+        new THREE.Vector3(2.45, 5.45, 0.9),
+        new THREE.Vector3(1.8, 3.4, -0.55),
+        new THREE.Vector3(1.55, 1.9, -0.45),
+        new THREE.Vector3(0.9, 1.72, boardZ + 0.22),
+      ],
+      0xf59e0b,
+    );
+  }
+  if (activeWireGuide === 'wireHdmi' && installed.mainboard && !state.hdmiPlugged) {
+    addRoutingGuide(
+      root,
+      guideBeads,
+      [
+        new THREE.Vector3(monX, 1.85, monZ - 0.15),
+        new THREE.Vector3(1.6, 0.45, -1.8),
+        new THREE.Vector3(caseX - 3.55, 1.45, -1.5),
+        new THREE.Vector3(caseX - 2.9, installed.gpu ? 2.56 : 4.18, -0.35),
+      ],
+      0x22c55e,
+    );
+  }
+
   if (showSideGlass) {
     addBox(caseGrp, 5.65, 5.15, 0.05, 0x38bdf8, 0, 2.9, 1.35, {
       opacity: 0.13,
@@ -815,5 +979,5 @@ export function buildPcScene3D(
     });
   }
 
-  return { root, spinningFans, rgbMeshes, socketBeacons, anchors, socketHoles };
+  return { root, spinningFans, rgbMeshes, socketBeacons, guideBeads, anchors, socketHoles };
 }
