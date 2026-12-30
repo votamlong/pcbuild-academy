@@ -12,6 +12,7 @@ export interface BuiltPcScene {
   root: THREE.Group;
   spinningFans: THREE.Object3D[];
   rgbMeshes: THREE.Mesh[];
+  socketBeacons: THREE.Mesh[];
   anchors: PcPinAnchor[];
 }
 
@@ -30,11 +31,13 @@ function addBox(
     opacity?: number;
     metalness?: number;
     roughness?: number;
+    map?: THREE.Texture;
   } = {},
 ): THREE.Mesh {
   const geo = new THREE.BoxGeometry(w, h, d);
   const mat = new THREE.MeshStandardMaterial({
     color,
+    map: opts.map ?? null,
     metalness: opts.metalness ?? 0.35,
     roughness: opts.roughness ?? 0.45,
     emissive: opts.emissive ?? 0x000000,
@@ -46,6 +49,144 @@ function addBox(
   mesh.position.set(x, y, z);
   parent.add(mesh);
   return mesh;
+}
+
+function createPcbTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#0a1220';
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Subtle copper circuit traces between CPU, RAM and PCIe zones
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.22)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 24; i += 1) {
+    ctx.beginPath();
+    ctx.moveTo(150 + i * 3, 140);
+    ctx.lineTo(290, 140 + i * 4);
+    ctx.lineTo(360, 140 + i * 4);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(245, 158, 11, 0.24)';
+  for (let i = 0; i < 16; i += 1) {
+    ctx.beginPath();
+    ctx.moveTo(120 + i * 4, 210);
+    ctx.lineTo(120 + i * 4, 355);
+    ctx.lineTo(220 + i * 4, 355);
+    ctx.stroke();
+  }
+  // Silkscreen branding
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.5)';
+  ctx.font = 'bold 22px monospace';
+  ctx.fillText('B760M PRO DDR5', 300, 445);
+  ctx.font = '14px monospace';
+  ctx.fillText('PCBUILD SERIES', 300, 470);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createPsuLabelTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 0, 512, 256);
+  ctx.strokeStyle = '#f59e0b';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(12, 12, 488, 232);
+  ctx.fillStyle = '#fbbf24';
+  ctx.font = 'bold 64px sans-serif';
+  ctx.fillText('750W', 36, 110);
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 34px sans-serif';
+  ctx.fillText('80 PLUS GOLD', 210, 102);
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '22px monospace';
+  ctx.fillText('+12V Single Rail: 62.5A | Full Modular', 36, 185);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createNvmeStickerTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#090d16';
+  ctx.fillRect(0, 0, 256, 96);
+  ctx.fillStyle = '#0284c7';
+  ctx.fillRect(0, 0, 256, 22);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 24px monospace';
+  ctx.fillText('NVMe SSD 1TB', 18, 56);
+  ctx.fillStyle = '#38bdf8';
+  ctx.font = '16px monospace';
+  ctx.fillText('PCIe 4.0 x4 M.2', 18, 80);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createMonitorTexture(powered: boolean, boot: BootResult): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 320;
+  const ctx = canvas.getContext('2d')!;
+
+  if (!powered) {
+    ctx.fillStyle = '#05080f';
+    ctx.fillRect(0, 0, 512, 320);
+  } else if (boot.booted) {
+    ctx.fillStyle = '#081426';
+    ctx.fillRect(0, 0, 512, 320);
+    ctx.fillStyle = '#0ea5e9';
+    ctx.fillRect(0, 0, 512, 42);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 20px monospace';
+    ctx.fillText('UEFI BIOS UTILITY - EZ MODE', 18, 28);
+
+    ctx.fillStyle = '#22c55e';
+    ctx.font = 'bold 18px monospace';
+    ctx.fillText(`POST STATUS: OK   |   CPU TEMP: ${boot.tempC}C`, 18, 80);
+
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '16px monospace';
+    ctx.fillText('CPU : Intel Core i5-14400F (LGA1700)', 18, 125);
+    ctx.fillText(`RAM : ${boot.ramModeLabel.slice(0, 34)}`, 18, 158);
+    ctx.fillText('SSD : M.2_1 NVMe 1000GB (UEFI GPT)', 18, 191);
+    ctx.fillText('VGA : NVIDIA RTX 4060 PCIe x16', 18, 224);
+
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(18, 254, 476, 42);
+    ctx.fillStyle = '#090d16';
+    ctx.font = 'bold 18px monospace';
+    ctx.fillText('SAN SANG KHOI DONG WINDOWS 11!', 75, 282);
+  } else {
+    ctx.fillStyle = '#0a0f1c';
+    ctx.fillRect(0, 0, 512, 320);
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(24, 52, 464, 210);
+    ctx.fillStyle = '#ef4444';
+    ctx.font = 'bold 34px monospace';
+    ctx.fillText('NO SIGNAL!', 155, 130);
+    ctx.fillStyle = '#fbbf24';
+    ctx.font = '18px monospace';
+    ctx.fillText(`EZ DEBUG LED: [${boot.ezDebugLed}]`, 135, 178);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '15px monospace';
+    ctx.fillText('Kiem tra cap HDMI / Nguon / RAM / CPU', 88, 220);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
 function createSpinningFan(
@@ -65,63 +206,76 @@ function createSpinningFan(
   holder.position.set(x, y, z);
   holder.rotation.set(rotX, rotY, 0);
 
-  // Outer ring frame
   const rim = new THREE.Mesh(
-    new THREE.TorusGeometry(radius, radius * 0.09, 10, 28),
+    new THREE.TorusGeometry(radius, radius * 0.085, 10, 32),
     new THREE.MeshStandardMaterial({
       color: 0x1e293b,
       emissive: active ? rgbColor : 0x000000,
-      emissiveIntensity: active ? 0.65 : 0,
+      emissiveIntensity: active ? 0.75 : 0,
     }),
   );
   holder.add(rim);
   if (active) rgbMeshes.push(rim);
 
-  // Spinning rotor hub + 5 blades
   const rotor = new THREE.Group();
   const hub = new THREE.Mesh(
-    new THREE.CylinderGeometry(radius * 0.24, radius * 0.24, radius * 0.16, 16),
-    new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.6 }),
+    new THREE.CylinderGeometry(radius * 0.25, radius * 0.25, radius * 0.16, 18),
+    new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7 }),
   );
   hub.rotation.x = Math.PI / 2;
   rotor.add(hub);
 
-  for (let i = 0; i < 5; i += 1) {
+  for (let i = 0; i < 7; i += 1) {
     const blade = new THREE.Mesh(
-      new THREE.BoxGeometry(radius * 0.16, radius * 0.72, 0.03),
+      new THREE.BoxGeometry(radius * 0.14, radius * 0.72, 0.025),
       new THREE.MeshStandardMaterial({
         color: active ? rgbColor : 0x64748b,
         emissive: active ? rgbColor : 0x000000,
-        emissiveIntensity: active ? 0.25 : 0,
+        emissiveIntensity: active ? 0.28 : 0,
       }),
     );
-    const angle = (i / 5) * Math.PI * 2;
+    const angle = (i / 7) * Math.PI * 2;
     blade.position.set(Math.cos(angle) * (radius * 0.48), Math.sin(angle) * (radius * 0.48), 0);
-    blade.rotation.z = angle + 0.35;
+    blade.rotation.z = angle + 0.42;
     rotor.add(blade);
   }
   holder.add(rotor);
   spinningFans.push(rotor);
-
   parent.add(holder);
 }
 
-function addCableTube(
+function addBraidedBundle(
   parent: THREE.Object3D,
   points: THREE.Vector3[],
-  color: number,
-  radius = 0.055,
-  glow = false,
+  strandColors: number[],
+  strandRadius = 0.026,
+  spread = 0.04,
 ) {
-  const curve = new THREE.CatmullRomCurve3(points);
-  const geo = new THREE.TubeGeometry(curve, 24, radius, 8, false);
-  const mat = new THREE.MeshStandardMaterial({
-    color,
-    emissive: glow ? color : 0x000000,
-    emissiveIntensity: glow ? 0.35 : 0,
-    roughness: 0.45,
+  strandColors.forEach((col, idx) => {
+    const offset = (idx - (strandColors.length - 1) / 2) * spread;
+    const shifted = points.map((p) => new THREE.Vector3(p.x, p.y + offset * 0.4, p.z + offset));
+    const curve = new THREE.CatmullRomCurve3(shifted);
+    const geo = new THREE.TubeGeometry(curve, 26, strandRadius, 7, false);
+    const mat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.48, metalness: 0.2 });
+    parent.add(new THREE.Mesh(geo, mat));
   });
-  parent.add(new THREE.Mesh(geo, mat));
+}
+
+function addSocketBeacon(
+  parent: THREE.Object3D,
+  socketBeacons: THREE.Mesh[],
+  x: number,
+  y: number,
+  z: number,
+  color = 0xf59e0b,
+) {
+  const beacon = new THREE.Mesh(
+    new THREE.RingGeometry(0.11, 0.17, 20),
+    new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.9 }),
+  );
+  beacon.position.set(x, y, z);
+  parent.add(beacon);
+  socketBeacons.push(beacon);
 }
 
 export function buildPcScene3D(
@@ -132,82 +286,132 @@ export function buildPcScene3D(
   const root = new THREE.Group();
   const spinningFans: THREE.Object3D[] = [];
   const rgbMeshes: THREE.Mesh[] = [];
+  const socketBeacons: THREE.Mesh[] = [];
   const anchors: PcPinAnchor[] = [];
 
   const { installed } = state;
   const powered = installed.psu && state.psuSwitchOn && installed.cables && state.frontPanelWired;
   const activeFans = powered && (boot.booted || boot.ezDebugLed !== 'NONE');
 
-  // Workbench Desk top
-  addBox(root, 12, 0.28, 7.6, 0x1e293b, 0, -0.14, 0, { roughness: 0.65 });
-  addBox(root, 8.6, 0.05, 5.2, 0x0f172a, 0, 0.01, 0); // Anti-static workbench mat
+  // Workbench Desk + Anti-static ESD Mat
+  addBox(root, 15.5, 0.28, 8.0, 0x1e293b, 0.9, -0.14, 0, { roughness: 0.7 });
+  addBox(root, 8.8, 0.04, 5.2, 0x0f172a, -0.2, 0.01, 0);
 
-  // ==================== ATX PC CASE CHASSIS ====================
-  // Case sits centered horizontally: X [-2.9..2.9], Y [0.15..5.65], Z [-1.35..1.35]
-  // Rear panel at X = -2.9, Front mesh intake at X = +2.9, Motherboard tray at Z = -0.95
-  const caseColor = 0x111827;
-  // Bottom feet & base
-  addBox(root, 0.5, 0.18, 0.5, 0x334155, -2.5, 0.09, -1.0);
-  addBox(root, 0.5, 0.18, 0.5, 0x334155, 2.5, 0.09, -1.0);
-  addBox(root, 0.5, 0.18, 0.5, 0x334155, -2.5, 0.09, 1.0);
-  addBox(root, 0.5, 0.18, 0.5, 0x334155, 2.5, 0.09, 1.0);
-  addBox(root, 5.8, 0.12, 2.7, caseColor, 0, 0.24, 0, { metalness: 0.6 });
-  // Top roof panel with magnetic dust filter
-  addBox(root, 5.8, 0.14, 2.7, caseColor, 0, 5.58, 0, { metalness: 0.6 });
-  addBox(root, 3.6, 0.04, 1.5, 0x1e293b, -0.2, 5.66, -0.1);
-  // Motherboard back tray & right rear wall
-  addBox(root, 5.8, 5.3, 0.14, 0x0f172a, 0, 2.9, -1.28, { metalness: 0.5 });
-  addBox(root, 0.14, 5.3, 2.7, caseColor, -2.85, 2.9, 0, { metalness: 0.55 });
-  // Front bezel frame + Perforated Airflow Grille (X = +2.85)
-  addBox(root, 0.18, 5.3, 2.7, 0x0b1220, 2.84, 2.9, 0, { opacity: 0.55 });
-  // PSU Shroud Chamber at bottom
-  addBox(root, 5.6, 0.1, 2.5, 0x1f2937, 0, 1.38, 0, { metalness: 0.5 });
-  addBox(root, 2.4, 1.12, 0.08, 0x1f2937, -1.65, 0.82, 1.24);
-  // Front top Power Button
-  addBox(root, 0.22, 0.06, 0.22, powered ? 0x22c55e : 0x64748b, 2.45, 5.67, 0.9, {
+  // ==================== DESKTOP 24" GAMING MONITOR (Right side of Desk!) ====================
+  const monX = 5.4;
+  const monZ = -0.35;
+  addBox(root, 1.5, 0.08, 1.1, 0x0f172a, monX, 0.06, monZ, { metalness: 0.6 }); // Stand Base
+  addBox(root, 0.26, 2.2, 0.2, 0x1e293b, monX, 1.15, monZ - 0.15, { metalness: 0.7 }); // Neck
+  addBox(root, 3.8, 2.35, 0.14, 0x090d16, monX, 2.45, monZ, { metalness: 0.4 }); // Bezel Frame
+  const monitorTex = createMonitorTexture(powered && state.hdmiPlugged, boot);
+  addBox(root, 3.55, 2.1, 0.04, 0xffffff, monX, 2.45, monZ + 0.07, {
+    map: monitorTex,
+    emissive: powered && state.hdmiPlugged ? 0x1e293b : 0x000000,
+    emissiveIntensity: powered && state.hdmiPlugged ? 0.55 : 0,
+    roughness: 0.15,
+  });
+
+  // ==================== REALISTIC ATX PC CASE ====================
+  const caseX = -0.6;
+  const caseCol = 0x111827;
+  const caseGrp = new THREE.Group();
+  caseGrp.position.set(caseX, 0, 0);
+  root.add(caseGrp);
+
+  // Feet & Bottom frame
+  [
+    [-2.5, -1.05],
+    [2.5, -1.05],
+    [-2.5, 1.05],
+    [2.5, 1.05],
+  ].forEach(([fx, fz]) => addBox(caseGrp, 0.48, 0.18, 0.48, 0x334155, fx, 0.09, fz));
+  addBox(caseGrp, 5.8, 0.12, 2.75, caseCol, 0, 0.24, 0, { metalness: 0.65 });
+  // Roof panel + top magnetic dust filter
+  addBox(caseGrp, 5.8, 0.14, 2.75, caseCol, 0, 5.58, 0, { metalness: 0.65 });
+  addBox(caseGrp, 3.5, 0.04, 1.5, 0x1e293b, -0.2, 5.66, -0.05);
+  // Motherboard backplate tray + rubber cable-routing grommets
+  addBox(caseGrp, 5.8, 5.3, 0.14, 0x0f172a, 0, 2.9, -1.3, { metalness: 0.55 });
+  [3.9, 2.6].forEach((gy) => addBox(caseGrp, 0.24, 0.55, 0.06, 0x1f2937, 1.55, gy, -1.2)); // Right cable grommets
+  addBox(caseGrp, 0.42, 0.22, 0.06, 0x1f2937, -1.8, 5.28, -1.2); // Top-left 8-pin CPU grommet
+
+  // Rear Steel Chassis Wall + Expansion slots + Front Mesh Frame
+  addBox(caseGrp, 0.14, 5.3, 2.75, caseCol, -2.85, 2.9, 0, { metalness: 0.6 });
+  addBox(caseGrp, 0.16, 5.3, 2.75, 0x0b1220, 2.84, 2.9, 0, { opacity: 0.5 });
+  // Bottom PSU Shroud Chamber
+  addBox(caseGrp, 5.6, 0.1, 2.5, 0x1f2937, 0, 1.38, 0, { metalness: 0.55 });
+  addBox(caseGrp, 2.6, 1.12, 0.08, 0x1e293b, -1.55, 0.82, 1.24);
+  // Top Power Button
+  addBox(caseGrp, 0.22, 0.07, 0.22, powered ? 0x22c55e : 0x64748b, 2.45, 5.67, 0.9, {
     emissive: powered ? 0x22c55e : 0x000000,
-    emissiveIntensity: powered ? 1.1 : 0,
+    emissiveIntensity: powered ? 1.2 : 0,
   });
 
   // 3 Front RGB Intake Fans + 1 Rear Exhaust Fan
   [2.1, 3.3, 4.5].forEach((fy) => {
-    createSpinningFan(root, spinningFans, rgbMeshes, 0.5, 2.65, fy, 0, Math.PI / 2, 0, 0x38bdf8, activeFans);
+    createSpinningFan(caseGrp, spinningFans, rgbMeshes, 0.5, 2.65, fy, 0, Math.PI / 2, 0, 0x38bdf8, activeFans);
   });
-  createSpinningFan(root, spinningFans, rgbMeshes, 0.52, -2.68, 4.35, -0.05, Math.PI / 2, 0, 0x22c55e, activeFans);
+  createSpinningFan(caseGrp, spinningFans, rgbMeshes, 0.52, -2.68, 4.35, -0.05, Math.PI / 2, 0, 0x22c55e, activeFans);
 
-  // ==================== 1. MAINBOARD ====================
+  // ==================== 1. MAINBOARD (DETAILED PCB + VRM + CMOS + SOCKETS) ====================
   const boardZ = -0.92;
   if (installed.mainboard) {
-    // PCB slab
-    addBox(root, 3.6, 3.7, 0.09, 0x0b172a, -0.45, 3.45, boardZ, { metalness: 0.45, roughness: 0.35 });
-    // Rear I/O Aluminum Armor + VRM Heatsinks
-    addBox(root, 0.45, 1.75, 0.36, 0x334155, -2.0, 4.2, boardZ + 0.2, { metalness: 0.7 });
-    addBox(root, 1.15, 0.34, 0.3, 0x475569, -0.75, 4.82, boardZ + 0.16, { metalness: 0.7 });
-    // Chipset PCH Heatsink (bottom-right of Mainboard)
-    addBox(root, 0.85, 0.85, 0.22, 0x1e293b, 0.65, 2.2, boardZ + 0.14, {
+    const pcbTex = createPcbTexture();
+    addBox(caseGrp, 3.6, 3.7, 0.09, 0xffffff, -0.45, 3.45, boardZ, { map: pcbTex, metalness: 0.35, roughness: 0.4 });
+    // Rear I/O Aluminum Armor + Finned VRM Heatsinks
+    addBox(caseGrp, 0.45, 1.75, 0.38, 0x334155, -2.02, 4.2, boardZ + 0.22, { metalness: 0.8 });
+    addBox(caseGrp, 1.2, 0.34, 0.32, 0x475569, -0.75, 4.84, boardZ + 0.18, { metalness: 0.8 });
+    // Row of 8 cylindrical VRM Power Chokes around CPU socket
+    for (let i = 0; i < 6; i += 1) {
+      addBox(caseGrp, 0.12, 0.12, 0.14, 0x64748b, -1.45 + i * 0.22, 4.58, boardZ + 0.1, { metalness: 0.7 });
+      addBox(caseGrp, 0.12, 0.12, 0.14, 0x64748b, -1.35, 3.55 + i * 0.17, boardZ + 0.1, { metalness: 0.7 });
+    }
+    // Silver CR2032 CMOS Battery on PCB
+    const cmos = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16, 0.16, 0.04, 20),
+      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.95, roughness: 0.15 }),
+    );
+    cmos.rotation.x = Math.PI / 2;
+    cmos.position.set(-1.35, 2.25, boardZ + 0.08);
+    caseGrp.add(cmos);
+
+    // Chipset PCH Heatsink
+    addBox(caseGrp, 0.88, 0.88, 0.22, 0x1e293b, 0.65, 2.2, boardZ + 0.14, {
       emissive: powered ? 0x0ea5e9 : 0x000000,
-      emissiveIntensity: powered ? 0.5 : 0,
+      emissiveIntensity: powered ? 0.55 : 0,
+      metalness: 0.65,
     });
 
-    // CPU LGA Socket frame (-0.75, 4.05)
-    addBox(root, 0.86, 0.86, 0.09, 0x94a3b8, -0.75, 4.05, boardZ + 0.08, { metalness: 0.85 });
+    // CPU LGA Socket frame + silver Retention lever arm
+    addBox(caseGrp, 0.88, 0.88, 0.09, 0x94a3b8, -0.75, 4.05, boardZ + 0.08, { metalness: 0.9 });
+    addBox(caseGrp, 0.04, 0.95, 0.04, 0xcbd5e1, -0.24, 4.05, boardZ + 0.12, { metalness: 0.9 });
 
-    // 4 Vertical RAM Slots (A1, A2, B1, B2) at X = 0.22..0.70, Y = 4.05
-    [0.24, 0.4, 0.56, 0.72].forEach((rx) => {
-      addBox(root, 0.08, 1.5, 0.14, 0x1e293b, rx, 4.05, boardZ + 0.11);
+    // 4 RAM Slots (A1, A2, B1, B2) with white top/bottom clip tabs
+    [0.24, 0.4, 0.56, 0.72].forEach((rx, sIdx) => {
+      const slotCol = sIdx === 1 || sIdx === 3 ? 0x334155 : 0x1e293b;
+      addBox(caseGrp, 0.08, 1.5, 0.14, slotCol, rx, 4.05, boardZ + 0.11);
+      addBox(caseGrp, 0.09, 0.09, 0.16, 0x94a3b8, rx, 4.82, boardZ + 0.12);
+      addBox(caseGrp, 0.09, 0.09, 0.16, 0x94a3b8, rx, 3.28, boardZ + 0.12);
     });
 
-    // 2 Reinforced PCIe x16 Slots (Horizontal) at Y = 2.65 and Y = 1.95
-    addBox(root, 1.65, 0.14, 0.16, 0xcbd5e1, -0.95, 2.65, boardZ + 0.12, { metalness: 0.9 });
-    addBox(root, 1.65, 0.12, 0.14, 0x475569, -0.95, 1.95, boardZ + 0.1, { metalness: 0.5 });
+    // Reinforced Metal PCIe x16 Slot + Secondary Slot + Locking Wing
+    addBox(caseGrp, 1.65, 0.14, 0.16, 0xcbd5e1, -0.95, 2.65, boardZ + 0.12, { metalness: 0.95 });
+    addBox(caseGrp, 0.14, 0.16, 0.18, 0x38bdf8, -0.08, 2.65, boardZ + 0.13);
+    addBox(caseGrp, 1.65, 0.12, 0.14, 0x475569, -0.95, 1.95, boardZ + 0.1);
+    // M.2 Key-M Socket
+    addBox(caseGrp, 0.95, 0.28, 0.08, 0x334155, -0.75, 3.08, boardZ + 0.08);
 
-    // M.2 NVMe slot at Y = 3.05
-    addBox(root, 0.95, 0.28, 0.08, 0x334155, -0.75, 3.08, boardZ + 0.08);
+    // Molded Header Housings: 24-Pin ATX (right), 8-Pin CPU EPS (top-left), CPU_FAN (above CPU), F_PANEL (bottom-right)
+    addBox(caseGrp, 0.16, 0.68, 0.2, 0x090d16, 1.15, 3.9, boardZ + 0.14);
+    addBox(caseGrp, 0.4, 0.18, 0.2, 0x090d16, -1.85, 5.12, boardZ + 0.14);
+    addBox(caseGrp, 0.24, 0.09, 0.12, 0xe2e8f0, -0.35, 4.78, boardZ + 0.11); // CPU_FAN 4-pin header
+    addBox(caseGrp, 0.44, 0.14, 0.14, 0xf59e0b, 0.9, 1.72, boardZ + 0.1); // F_PANEL pins
+    addBox(caseGrp, 0.16, 0.45, 0.16, 0x0284c7, 1.15, 2.7, boardZ + 0.13); // Blue USB 3.0 19-pin header
 
-    // Connectors: 24-Pin ATX (right edge), 8-Pin CPU (top-left), F_PANEL (bottom-right)
-    addBox(root, 0.16, 0.65, 0.18, 0x0f172a, 1.15, 3.9, boardZ + 0.13);
-    addBox(root, 0.38, 0.16, 0.18, 0x0f172a, -1.85, 5.12, boardZ + 0.13);
-    addBox(root, 0.42, 0.12, 0.14, 0xf59e0b, 0.9, 1.72, boardZ + 0.1);
+    // Glowing Target Beacons when wires are NOT plugged yet!
+    if (!installed.cables) addSocketBeacon(caseGrp, socketBeacons, 1.15, 3.9, boardZ + 0.28, 0xf59e0b);
+    if (!state.cpu8PinPlugged) addSocketBeacon(caseGrp, socketBeacons, -1.85, 5.12, boardZ + 0.28, 0x38bdf8);
+    if (!state.frontPanelWired) addSocketBeacon(caseGrp, socketBeacons, 0.9, 1.72, boardZ + 0.24, 0xf59e0b);
+    if (!state.wireCpuFanPlugged && installed.cooler) addSocketBeacon(caseGrp, socketBeacons, -0.35, 4.78, boardZ + 0.22, 0x22c55e);
 
     // EZ Debug 4 LEDs next to 24-Pin
     const ledMap: { key: BootResult['ezDebugLed']; yOff: number; col: number }[] = [
@@ -218,245 +422,328 @@ export function buildPcScene3D(
     ];
     for (const item of ledMap) {
       const lit = powered && boot.ezDebugLed === item.key;
-      addBox(root, 0.08, 0.07, 0.08, lit ? item.col : 0x1e293b, 1.15, item.yOff, boardZ + 0.11, {
+      addBox(caseGrp, 0.09, 0.07, 0.09, lit ? item.col : 0x1e293b, 1.15, item.yOff, boardZ + 0.12, {
         emissive: lit ? item.col : 0x000000,
-        emissiveIntensity: lit ? 1.8 : 0,
+        emissiveIntensity: lit ? 2.0 : 0,
       });
     }
 
     anchors.push({
       partId: 'mainboard',
       label: 'Mainboard B760M',
-      sub: boot.ezDebugLed !== 'NONE' && powered ? `EZ Debug: ${boot.ezDebugLed}!` : 'Đủ cổng & F_PANEL',
-      position: new THREE.Vector3(0.65, 2.15, boardZ + 0.25),
+      sub: boot.ezDebugLed !== 'NONE' && powered ? `EZ Debug: ${boot.ezDebugLed}!` : 'VRM + CMOS + Khe PCIe',
+      position: new THREE.Vector3(caseX + 0.65, 2.15, boardZ + 0.25),
     });
   }
 
-  // ==================== 2. CPU + THERMAL PASTE ====================
+  // ==================== 2. STEPPED REALISTIC CPU + GOLDEN PIN-1 TRIANGLE ====================
   if (installed.cpu && installed.mainboard) {
-    addBox(root, 0.68, 0.68, 0.07, 0xd1d5db, -0.75, 4.05, boardZ + 0.14, { metalness: 0.9, roughness: 0.2 });
+    addBox(caseGrp, 0.72, 0.72, 0.03, 0x15803d, -0.75, 4.05, boardZ + 0.13); // Green substrate PCB
+    addBox(caseGrp, 0.62, 0.62, 0.06, 0xd1d5db, -0.75, 4.05, boardZ + 0.16, { metalness: 0.92, roughness: 0.18 }); // Nickel IHS
+    addBox(caseGrp, 0.1, 0.1, 0.04, 0xfacc15, -1.03, 3.77, boardZ + 0.15, { emissive: 0xfacc15, emissiveIntensity: 0.5 }); // Pin 1 gold corner
     if (state.thermalPasteApplied) {
       const paste = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.14, 0.16, 0.04, 16),
+        new THREE.CylinderGeometry(0.13, 0.15, 0.04, 16),
         new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.2 }),
       );
       paste.rotation.x = Math.PI / 2;
-      paste.position.set(-0.75, 4.05, boardZ + 0.19);
-      root.add(paste);
+      paste.position.set(-0.75, 4.05, boardZ + 0.21);
+      caseGrp.add(paste);
     }
     anchors.push({
       partId: 'cpu',
-      label: 'CPU Core i5/i7',
-      sub: state.thermalPasteApplied ? 'Đã bôi keo' : 'Thiếu keo tản nhiệt!',
-      position: new THREE.Vector3(-0.75, 4.45, boardZ + 0.3),
+      label: 'CPU Intel LGA1700',
+      sub: state.thermalPasteApplied ? 'Khớp Pin 1 + Keo' : 'Chưa tra keo tản nhiệt!',
+      position: new THREE.Vector3(caseX - 0.75, 4.45, boardZ + 0.3),
     });
   }
 
-  // ==================== 3. CPU AIR TOWER COOLER ====================
+  // ==================== 3. 14-FIN + 4-HEATPIPE TOWER COOLER + PWM PLUG ====================
   if (installed.cooler && installed.mainboard) {
-    // Aluminum Fin Block + Copper Heatpipes
-    addBox(root, 1.0, 1.08, 0.95, 0x94a3b8, -0.75, 4.05, boardZ + 0.68, { metalness: 0.8, roughness: 0.28 });
-    addBox(root, 1.02, 0.08, 0.98, 0x0f172a, -0.75, 4.62, boardZ + 0.68);
-    // Copper heatpipe tips sticking out
-    [-0.25, 0, 0.25].forEach((hz) => {
-      addBox(root, 0.1, 0.12, 0.1, 0xd97706, -0.75, 4.68, boardZ + 0.68 + hz, { metalness: 0.9 });
+    // Copper Coldplate touching CPU
+    addBox(caseGrp, 0.68, 0.68, 0.12, 0xb45309, -0.75, 4.05, boardZ + 0.25, { metalness: 0.85 });
+    // 14 Stacked Brushed Aluminum Fins!
+    for (let f = 0; f < 14; f += 1) {
+      addBox(caseGrp, 1.0, 0.032, 0.92, 0xcbd5e1, -0.75, 3.55 + f * 0.075, boardZ + 0.72, { metalness: 0.85, roughness: 0.25 });
+    }
+    // 4 Copper Heatpipes piercing top fin cap + black anodized top cover
+    addBox(caseGrp, 1.02, 0.07, 0.96, 0x0f172a, -0.75, 4.62, boardZ + 0.72, { metalness: 0.6 });
+    [
+      [-0.3, -0.22],
+      [-0.3, 0.22],
+      [0.3, -0.22],
+      [0.3, 0.22],
+    ].forEach(([hx, hz]) => {
+      const pipe = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.045, 0.045, 1.15, 12),
+        new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.92, roughness: 0.2 }),
+      );
+      pipe.position.set(-0.75 + hx, 4.12, boardZ + 0.72 + hz);
+      caseGrp.add(pipe);
     });
-    // Spinning Cooler PWM Fan facing Right (towards RAM side intake -> blowing Left to rear exhaust)
-    createSpinningFan(root, spinningFans, rgbMeshes, 0.44, -0.18, 4.05, boardZ + 0.68, Math.PI / 2, 0, 0x38bdf8, activeFans);
 
-    // Warning yellow tag sticking under cooler if user forgot to remove plastic peel!
+    // Spinning 120mm PWM Fan mounted on right side of tower
+    createSpinningFan(caseGrp, spinningFans, rgbMeshes, 0.44, -0.18, 4.05, boardZ + 0.72, Math.PI / 2, 0, 0x38bdf8, activeFans && state.wireCpuFanPlugged);
+
+    // Real 4-Pin PWM Wire & Black Plug connecting Cooler Fan -> Mainboard CPU_FAN header!
+    if (state.wireCpuFanPlugged) {
+      addBox(caseGrp, 0.2, 0.09, 0.12, 0x090d16, -0.35, 4.78, boardZ + 0.18); // Molded 4-pin plug
+      addBraidedBundle(
+        caseGrp,
+        [
+          new THREE.Vector3(-0.18, 4.48, boardZ + 0.72),
+          new THREE.Vector3(-0.22, 4.82, boardZ + 0.45),
+          new THREE.Vector3(-0.35, 4.78, boardZ + 0.18),
+        ],
+        [0x1e293b, 0x38bdf8],
+        0.02,
+        0.025,
+      );
+    }
+
     if (!state.coolerPeelRemoved) {
-      addBox(root, 0.55, 0.05, 0.45, 0xfacc15, -0.75, 3.52, boardZ + 0.45, {
-        emissive: 0xfacc15,
-        emissiveIntensity: 0.55,
-      });
+      addBox(caseGrp, 0.58, 0.05, 0.48, 0xfacc15, -0.75, 3.52, boardZ + 0.42, { emissive: 0xfacc15, emissiveIntensity: 0.65 });
     }
 
     anchors.push({
       partId: 'cooler',
-      label: 'Tản nhiệt CPU',
-      sub: !state.coolerPeelRemoved ? 'Cảnh báo: Chưa bóc seal!' : activeFans ? `${boot.tempC}°C Ổn định` : 'Sẵn sàng',
-      position: new THREE.Vector3(-0.75, 4.95, boardZ + 0.85),
+      label: 'Tản nhiệt 4 Ống đồng',
+      sub: !state.coolerPeelRemoved
+        ? 'Chưa bóc seal nilon!'
+        : !state.wireCpuFanPlugged
+          ? 'Chưa cắm dây CPU_FAN!'
+          : activeFans
+            ? `${boot.tempC}°C Ổn định`
+            : 'Sẵn sàng',
+      position: new THREE.Vector3(caseX - 0.75, 4.95, boardZ + 0.85),
     });
   }
 
-  // ==================== 4. RAM (DUAL-CHANNEL A2+B2 vs A1+A2) ====================
+  // ==================== 4. GAMING RGB RAM STICKS ====================
   if (installed.ram && installed.mainboard) {
     const slotXs = state.ramDualChannel ? [0.4, 0.72] : [0.24, 0.4];
     const rgbCol = state.ramDualChannel ? 0x22c55e : 0xf59e0b;
     slotXs.forEach((rx) => {
-      addBox(root, 0.07, 1.44, 0.34, 0x1e293b, rx, 4.05, boardZ + 0.25, { metalness: 0.5 });
-      const rgbTop = addBox(root, 0.05, 1.4, 0.06, rgbCol, rx, 4.05, boardZ + 0.44, {
+      // Gold contact teeth along bottom
+      addBox(caseGrp, 0.05, 1.38, 0.05, 0xfacc15, rx, 4.05, boardZ + 0.13, { metalness: 0.9 });
+      // Stepped heatspreader crown + matte body
+      addBox(caseGrp, 0.075, 1.44, 0.34, 0x1e293b, rx, 4.05, boardZ + 0.27, { metalness: 0.6 });
+      const rgbTop = addBox(caseGrp, 0.055, 1.4, 0.07, rgbCol, rx, 4.05, boardZ + 0.46, {
         emissive: powered ? rgbCol : 0x000000,
-        emissiveIntensity: powered ? 1.1 : 0,
+        emissiveIntensity: powered ? 1.2 : 0,
       });
       if (powered) rgbMeshes.push(rgbTop);
     });
     anchors.push({
       partId: 'ram',
-      label: 'RAM DDR5 32GB',
-      sub: state.ramDualChannel ? 'A2+B2 (Dual Channel)' : 'A1+A2 (Single - Hãy đổi!)',
-      position: new THREE.Vector3(0.58, 4.9, boardZ + 0.42),
+      label: 'RAM DDR5 32GB RGB',
+      sub: state.ramDualChannel ? 'Khe A2+B2 Dual-Channel' : 'Khe A1+A2 (Single!)',
+      position: new THREE.Vector3(caseX + 0.58, 4.9, boardZ + 0.42),
     });
   }
 
-  // ==================== 5. M.2 NVME SSD ====================
+  // ==================== 5. M.2 NVME SSD WITH LABEL STICKER ====================
   if (installed.nvme && installed.mainboard) {
-    addBox(root, 0.88, 0.24, 0.06, 0x0284c7, -0.75, 3.08, boardZ + 0.13, {
-      emissive: powered ? 0x0284c7 : 0x000000,
-      emissiveIntensity: 0.25,
-    });
-    addBox(root, 0.22, 0.18, 0.04, 0x0f172a, -1.0, 3.08, boardZ + 0.16); // Controller
+    const nvmeTex = createNvmeStickerTexture();
+    addBox(caseGrp, 0.9, 0.25, 0.055, 0xffffff, -0.75, 3.08, boardZ + 0.13, { map: nvmeTex });
+    addBox(caseGrp, 0.07, 0.07, 0.07, 0xe2e8f0, -0.32, 3.08, boardZ + 0.16, { metalness: 0.95 }); // Retention screw
     anchors.push({
       partId: 'nvme',
-      label: 'SSD M.2 NVMe 1TB',
-      sub: 'Chuẩn Gen4 x4',
-      position: new THREE.Vector3(-0.75, 3.25, boardZ + 0.22),
+      label: 'SSD NVMe M.2 1TB',
+      sub: 'Bắt vít Gen4 x4',
+      position: new THREE.Vector3(caseX - 0.75, 3.25, boardZ + 0.22),
     });
   }
 
-  // ==================== 6. POWER SUPPLY (PSU) ====================
+  // ==================== 6. REALISTIC PSU WITH STICKER & REAR AC + ROCKER SWITCH ====================
   if (installed.psu) {
-    addBox(root, 1.75, 1.0, 1.65, 0x0f172a, -1.75, 0.82, -0.1, { metalness: 0.7 });
-    // Rear I/O Rocker Switch at X = -2.65
-    addBox(root, 0.08, 0.22, 0.18, state.psuSwitchOn ? 0x22c55e : 0xef4444, -2.65, 0.85, -0.35, {
+    const psuTex = createPsuLabelTexture();
+    addBox(caseGrp, 1.85, 1.0, 1.65, 0x0f172a, -1.7, 0.82, -0.1, { metalness: 0.7 });
+    addBox(caseGrp, 1.35, 0.65, 0.02, 0xffffff, -1.7, 0.82, 0.74, { map: psuTex }); // Gold Wattage Sticker!
+    // Rear AC power cord inlet + Glowing I/O Rocker Switch at X = -2.66
+    addBox(caseGrp, 0.08, 0.34, 0.44, 0x1e293b, -2.65, 0.82, 0.25);
+    addBox(caseGrp, 0.09, 0.24, 0.2, state.psuSwitchOn ? 0x22c55e : 0xef4444, -2.66, 0.85, -0.35, {
       emissive: state.psuSwitchOn ? 0x22c55e : 0xef4444,
-      emissiveIntensity: 0.8,
+      emissiveIntensity: 0.9,
     });
     anchors.push({
       partId: 'psu',
-      label: 'Nguồn PSU 750W',
-      sub: state.psuSwitchOn ? 'Công tắc sau: BẬT (I)' : 'Chưa bật công tắc sau (O)!',
-      position: new THREE.Vector3(-1.85, 0.9, 1.2),
+      label: 'Nguồn PSU 750W Gold',
+      sub: state.psuSwitchOn ? 'Công tắc sau: BẬT (I)' : 'Chưa bật công tắc (O)!',
+      position: new THREE.Vector3(caseX - 1.75, 0.92, 1.15),
     });
   }
 
-  // ==================== 7. POWER CABLES (24-PIN, 8-PIN CPU, F_PANEL) ====================
-  if (installed.cables && installed.mainboard && installed.psu) {
-    // 24-Pin Mainboard cable from PSU chamber up right cutout into 24-pin header
-    addCableTube(
-      root,
-      [
-        new THREE.Vector3(-0.9, 0.8, -0.4),
-        new THREE.Vector3(1.5, 1.5, -1.1),
-        new THREE.Vector3(1.5, 3.85, -0.9),
-        new THREE.Vector3(1.15, 3.9, boardZ + 0.2),
-      ],
-      0x334155,
-      0.085,
-      false,
-    );
-    // 8-Pin CPU EPS cable along top-left corner
-    if (state.cpu8PinPlugged) {
-      addCableTube(
-        root,
+  // ==================== 7. REALISTIC MOLDED POWER CABLE PLUGS & BRAIDED BUNDLES ====================
+  if (installed.psu && installed.mainboard) {
+    // 7A. 24-Pin ATX Plug + 3-Strand Wide Ribbon through right grommet
+    if (installed.cables) {
+      addBox(caseGrp, 0.24, 0.7, 0.22, 0x090d16, 1.24, 3.9, boardZ + 0.22); // Molded 24-Pin Plug Head
+      addBox(caseGrp, 0.06, 0.25, 0.24, 0x64748b, 1.18, 3.9, boardZ + 0.22); // Clip latch
+      addBraidedBundle(
+        caseGrp,
         [
-          new THREE.Vector3(-1.4, 0.9, -1.1),
-          new THREE.Vector3(-2.1, 4.9, -1.12),
-          new THREE.Vector3(-1.85, 5.12, boardZ + 0.2),
+          new THREE.Vector3(-0.9, 0.8, -0.5),
+          new THREE.Vector3(1.55, 1.5, -1.16),
+          new THREE.Vector3(1.55, 3.85, -1.15),
+          new THREE.Vector3(1.24, 3.9, boardZ + 0.22),
         ],
-        0x38bdf8,
-        0.055,
-        powered,
+        [0x1e293b, 0x334155, 0x475569],
+        0.028,
+        0.06,
       );
     }
-    // Front Panel wire (PWR_SW)
+
+    // 7B. 8-Pin CPU EPS (4+4 Split Plug!) + Twin Cable through top-left grommet
+    if (state.cpu8PinPlugged) {
+      addBox(caseGrp, 0.2, 0.2, 0.2, 0x090d16, -1.96, 5.14, boardZ + 0.22); // First 4-pin half
+      addBox(caseGrp, 0.2, 0.2, 0.2, 0x1e293b, -1.75, 5.14, boardZ + 0.22); // Second 4-pin half
+      addBraidedBundle(
+        caseGrp,
+        [
+          new THREE.Vector3(-1.4, 0.9, -1.12),
+          new THREE.Vector3(-1.85, 5.25, -1.16),
+          new THREE.Vector3(-1.85, 5.14, boardZ + 0.22),
+        ],
+        [0x0f172a, 0x38bdf8],
+        0.026,
+        0.045,
+      );
+    }
+
+    // 7C. Front Panel Individual Colored Wires + Blue USB 3.0 19-Pin Plug!
     if (state.frontPanelWired) {
-      addCableTube(
-        root,
+      addBox(caseGrp, 0.44, 0.14, 0.16, 0x090d16, 0.9, 1.72, boardZ + 0.18); // F_PANEL Dupont block
+      addBox(caseGrp, 0.24, 0.48, 0.2, 0x0284c7, 1.24, 2.7, boardZ + 0.2); // Blue USB 3.0 Plug
+      addBraidedBundle(
+        caseGrp,
         [
           new THREE.Vector3(2.45, 5.5, 0.9),
-          new THREE.Vector3(1.9, 2.2, 0.2),
-          new THREE.Vector3(0.9, 1.72, boardZ + 0.16),
+          new THREE.Vector3(1.65, 2.55, -1.12),
+          new THREE.Vector3(1.24, 2.7, boardZ + 0.2),
         ],
-        0xf59e0b,
-        0.035,
-        true,
+        [0x0284c7],
+        0.036,
+        0,
+      );
+      addBraidedBundle(
+        caseGrp,
+        [
+          new THREE.Vector3(2.45, 5.4, 0.9),
+          new THREE.Vector3(1.75, 1.85, -0.35),
+          new THREE.Vector3(0.9, 1.72, boardZ + 0.18),
+        ],
+        [0xef4444, 0x22c55e, 0xf59e0b],
+        0.016,
+        0.028,
       );
     }
 
     anchors.push({
       partId: 'cables',
-      label: 'Hệ thống Dây nguồn',
-      sub: state.cpu8PinPlugged && state.frontPanelWired ? 'Đủ 24P + 8P CPU + F_PANEL' : 'Thiếu 8-Pin CPU hoặc F_PANEL!',
-      position: new THREE.Vector3(1.38, 3.8, boardZ + 0.35),
+      label: 'Dây 24P / 8P CPU / F_PANEL',
+      sub:
+        installed.cables && state.cpu8PinPlugged && state.frontPanelWired
+          ? 'Đã cắm khớp đủ đầu cắm'
+          : 'Thiếu 24P, 8P CPU hoặc F_PANEL!',
+      position: new THREE.Vector3(caseX + 1.38, 3.9, boardZ + 0.35),
     });
   }
 
-  // ==================== 8. GRAPHICS CARD (GPU RTX) + HDMI CABLE ====================
+  // ==================== 8. REALISTIC RTX GRAPHICS CARD + 6+2 PCIE PLUG + HDMI TO MONITOR ====================
   if (installed.gpu && installed.mainboard) {
-    // Card Backplate & Heatsink Shroud sitting horizontally at Y = 2.55, Z = -0.15
-    addBox(root, 2.45, 0.42, 1.18, 0x1e293b, -0.82, 2.55, -0.22, { metalness: 0.7, roughness: 0.28 });
-    // Glowing GEFORCE RTX bar on outer side edge
+    // Upper Metal Backplate with Airflow Cutouts
+    addBox(caseGrp, 2.5, 0.06, 1.2, 0x1e293b, -0.82, 2.78, -0.22, { metalness: 0.75, roughness: 0.3 });
+    // Visible Horizontal Aluminum Heatsink Fin Array + Copper Heatpipes
+    addBox(caseGrp, 2.38, 0.22, 1.05, 0x94a3b8, -0.82, 2.6, -0.22, { metalness: 0.85, roughness: 0.25 });
+    addBox(caseGrp, 2.15, 0.07, 0.07, 0xd97706, -0.8, 2.62, 0.34, { metalness: 0.9 }); // Exposed copper heatpipe!
+    // Front Outer Shroud Frame + Glowing GEFORCE RTX LED Plate
+    addBox(caseGrp, 2.52, 0.34, 0.12, 0x0f172a, -0.82, 2.56, 0.34, { metalness: 0.6 });
     const gpuStrip = addBox(
-      root,
+      caseGrp,
       1.35,
       0.08,
-      0.06,
+      0.04,
       boot.booted ? 0x22c55e : 0x38bdf8,
       -0.8,
       2.72,
-      0.38,
+      0.41,
       {
         emissive: powered ? (boot.booted ? 0x22c55e : 0x38bdf8) : 0x000000,
-        emissiveIntensity: powered ? 1.1 : 0,
+        emissiveIntensity: powered ? 1.25 : 0,
       },
     );
     if (powered) rgbMeshes.push(gpuStrip);
 
-    // 2 Dual-Fans mounted on bottom of GPU facing down
-    createSpinningFan(root, spinningFans, rgbMeshes, 0.42, -1.4, 2.32, -0.22, 0, Math.PI / 2, 0x06b6d4, activeFans);
-    createSpinningFan(root, spinningFans, rgbMeshes, 0.42, -0.25, 2.32, -0.22, 0, Math.PI / 2, 0x06b6d4, activeFans);
+    // Rear Stainless Steel Bracket + Recessed HDMI Socket at X = -2.1..-2.85
+    addBox(caseGrp, 0.08, 0.48, 1.22, 0xe2e8f0, -2.08, 2.56, -0.22, { metalness: 0.95 });
+    addBox(caseGrp, 0.12, 0.11, 0.22, 0x090d16, -2.12, 2.56, -0.35);
 
-    // GPU 8-Pin PCIe Power Cable from bottom shroud
-    if (state.gpuPowerPlugged && installed.psu) {
-      addCableTube(
-        root,
+    // 2 Dual Axial GPU Fans
+    createSpinningFan(caseGrp, spinningFans, rgbMeshes, 0.43, -1.42, 2.36, -0.22, 0, Math.PI / 2, 0x06b6d4, activeFans);
+    createSpinningFan(caseGrp, spinningFans, rgbMeshes, 0.43, -0.25, 2.36, -0.22, 0, Math.PI / 2, 0x06b6d4, activeFans);
+
+    // 6+2 Pin PCIe Power Connector Socket + Glowing Beacon or Plugged Split Connector!
+    addBox(caseGrp, 0.32, 0.14, 0.16, 0xe2e8f0, 0.05, 2.7, 0.28);
+    if (!state.gpuPowerPlugged && installed.psu) {
+      addSocketBeacon(caseGrp, socketBeacons, 0.05, 2.86, 0.34, 0xa855f7);
+    } else if (state.gpuPowerPlugged && installed.psu) {
+      // Split 6+2 Molded Plug Head (Purple/Black sleeved twin strands!)
+      addBox(caseGrp, 0.24, 0.16, 0.18, 0x090d16, 0.01, 2.82, 0.28);
+      addBox(caseGrp, 0.1, 0.16, 0.18, 0xa855f7, 0.18, 2.82, 0.28); // The "+2" extra pin ear!
+      addBraidedBundle(
+        caseGrp,
         [
           new THREE.Vector3(0.05, 1.38, 0.25),
-          new THREE.Vector3(0.18, 2.25, 0.45),
-          new THREE.Vector3(0.05, 2.68, 0.25),
+          new THREE.Vector3(0.25, 2.25, 0.55),
+          new THREE.Vector3(0.05, 2.82, 0.28),
         ],
-        0xa855f7,
-        0.055,
-        powered,
+        [0xa855f7, 0x1e293b],
+        0.025,
+        0.04,
       );
     }
 
-    // Monitor HDMI Cable at rear of Case (either plugged properly into GPU OR mistakenly into Mainboard!)
-    const hdmiStartY = state.hdmiInGpu ? 2.55 : 4.15;
-    addCableTube(
-      root,
-      [
-        new THREE.Vector3(-2.85, hdmiStartY, -0.35),
-        new THREE.Vector3(-3.8, hdmiStartY - 0.3, -0.2),
-        new THREE.Vector3(-4.5, 1.6, 0.2),
-      ],
-      state.hdmiInGpu ? 0x22c55e : 0xef4444,
-      0.048,
-      true,
-    );
+    // Real Rear HDMI Monitor Cable linking PC Rear -> Right Desk Gaming Monitor!
+    if (state.hdmiPlugged) {
+      const hdmiY = state.hdmiInGpu ? 2.56 : 4.18;
+      // Molded trapezoidal HDMI plug inserted into rear port
+      addBox(caseGrp, 0.24, 0.12, 0.22, state.hdmiInGpu ? 0x22c55e : 0xef4444, -2.95, hdmiY, -0.35);
+      addBraidedBundle(
+        root,
+        [
+          new THREE.Vector3(caseX - 3.05, hdmiY, -0.35),
+          new THREE.Vector3(caseX - 3.6, 1.4, -1.6),
+          new THREE.Vector3(1.6, 0.3, -1.8),
+          new THREE.Vector3(monX, 1.85, monZ - 0.15),
+        ],
+        [state.hdmiInGpu ? 0x22c55e : 0xef4444],
+        0.04,
+        0,
+      );
+    }
 
     anchors.push({
       partId: 'gpu',
-      label: 'Card đồ họa RTX',
+      label: 'Card RTX 4060',
       sub: !state.gpuPowerPlugged
-        ? 'Thiếu dây 8-Pin PCIe!'
-        : !state.hdmiInGpu
-          ? 'Cắm nhầm dây HDMI vào Main!'
-          : 'Khe PCIe x16 • HDMI OK',
-      position: new THREE.Vector3(-0.75, 2.8, 0.45),
+        ? 'Thiếu dây 6+2 Pin PCIe!'
+        : !state.hdmiPlugged
+          ? 'Chưa cắm dây màn hình HDMI!'
+          : !state.hdmiInGpu
+            ? 'Cắm nhầm HDMI lên Main!'
+            : '6+2 Pin & HDMI GPU OK',
+      position: new THREE.Vector3(caseX - 0.75, 2.9, 0.45),
     });
   }
 
-  // Tempered Glass Side Panel (toggleable!)
   if (showSideGlass) {
-    addBox(root, 5.65, 5.15, 0.05, 0x38bdf8, 0, 2.9, 1.34, {
-      opacity: 0.14,
+    addBox(caseGrp, 5.65, 5.15, 0.05, 0x38bdf8, 0, 2.9, 1.35, {
+      opacity: 0.13,
       metalness: 0.2,
       roughness: 0.08,
     });
   }
 
-  return { root, spinningFans, rgbMeshes, anchors };
+  return { root, spinningFans, rgbMeshes, socketBeacons, anchors };
 }

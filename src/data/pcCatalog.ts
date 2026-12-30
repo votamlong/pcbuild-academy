@@ -16,6 +16,8 @@ export interface AssemblyState {
   psuSwitchOn: boolean; // back I/O rocker switch
   cpu8PinPlugged: boolean;
   gpuPowerPlugged: boolean;
+  wireCpuFanPlugged: boolean; // 4-pin PWM wire from CPU cooler to CPU_FAN header
+  hdmiPlugged: boolean; // HDMI display cable connected from monitor to PC
   hdmiInGpu: boolean; // true = plugged into GPU, false = plugged into Mainboard (no display!)
   frontPanelWired: boolean;
 }
@@ -38,6 +40,8 @@ export function getDefaultAssemblyState(): AssemblyState {
     psuSwitchOn: false,
     cpu8PinPlugged: false,
     gpuPowerPlugged: false,
+    wireCpuFanPlugged: false,
+    hdmiPlugged: false,
     hdmiInGpu: true,
     frontPanelWired: false,
   };
@@ -61,6 +65,8 @@ export function getCompleteAssemblyState(): AssemblyState {
     psuSwitchOn: true,
     cpu8PinPlugged: true,
     gpuPowerPlugged: true,
+    wireCpuFanPlugged: true,
+    hdmiPlugged: true,
     hdmiInGpu: true,
     frontPanelWired: true,
   };
@@ -91,17 +97,24 @@ export function evaluatePcAssembly(state: AssemblyState): BootResult {
         : 'Chưa lắp Bo mạch chủ (Mainboard) vào bên trong thùng Case.',
     },
     {
-      label: '2. CPU + Keo tản nhiệt + Quạt tản nhiệt',
-      ok: installed.cpu && installed.cooler && state.thermalPasteApplied && state.coolerPeelRemoved,
+      label: '2. CPU + Keo tản nhiệt + Quạt & Dây CPU_FAN',
+      ok:
+        installed.cpu &&
+        installed.cooler &&
+        state.thermalPasteApplied &&
+        state.coolerPeelRemoved &&
+        state.wireCpuFanPlugged,
       detail: !installed.cpu
         ? 'Thiếu vi xử lý CPU trong Socket.'
         : !installed.cooler
           ? 'Đã gắn CPU nhưng chưa lắp Tháp tản nhiệt CPU Cooler (CPU sẽ nóng >100°C ngay lập tức!).'
-          : !state.thermalPasteApplied
-            ? 'Quên bôi keo tản nhiệt lên lưng CPU!'
-            : !state.coolerPeelRemoved
-              ? 'Cảnh báo kỹ thuật: Bạn QUÊN bóc tấm seal nilon ở đáy tản nhiệt → CPU quá nhiệt!'
-              : 'CPU khớp mũi tên vàng Pin 1, đủ keo tản nhiệt & đã bóc seal đáy quạt.',
+          : !state.wireCpuFanPlugged
+            ? 'Quên cắm dây quạt 4-Pin vào chân CPU_FAN trên Mainboard (Quạt tản sẽ không quay!).'
+            : !state.thermalPasteApplied
+              ? 'Quên bôi keo tản nhiệt lên lưng CPU!'
+              : !state.coolerPeelRemoved
+                ? 'Cảnh báo kỹ thuật: Bạn QUÊN bóc tấm seal nilon ở đáy tản nhiệt → CPU quá nhiệt!'
+                : 'CPU khớp mũi tên vàng Pin 1, đủ keo, đã bóc seal & cắm dây CPU_FAN.',
     },
     {
       label: '3. Thanh RAM (Cấu hình Dual-Channel A2 + B2)',
@@ -133,15 +146,17 @@ export function evaluatePcAssembly(state: AssemblyState): BootResult {
               : 'PSU đã bật I (ON), đủ 24-Pin + 8-Pin CPU EPS + F_PANEL.',
     },
     {
-      label: '6. Card đồ họa GPU + Dây PCIe + Cắm HDMI vào GPU',
-      ok: installed.gpu && state.gpuPowerPlugged && state.hdmiInGpu,
+      label: '6. Card đồ họa GPU + Dây PCIe + Cáp HDMI lên Màn hình',
+      ok: installed.gpu && state.gpuPowerPlugged && state.hdmiPlugged && state.hdmiInGpu,
       detail: !installed.gpu
         ? 'Chưa gắn Card màn hình rời vào khe PCIe x16.'
         : !state.gpuPowerPlugged
           ? 'Quên cắm dây nguồn phụ 8-Pin (6+2) PCIe cho Card đồ họa GPU!'
-          : !state.hdmiInGpu
-            ? 'Lỗi kinh điển! Đã gắn Card rời nhưng lại cắm dây màn hình vào cổng Mainboard → Màn hình đen!'
-            : 'GPU khóa ngàm PCIe x16 chắc chắn, đủ nguồn PCIe và xuất hình qua cổng HDMI trên GPU.',
+          : !state.hdmiPlugged
+            ? 'Chưa cắm dây màn hình HDMI từ PC ra màn hình!'
+            : !state.hdmiInGpu
+              ? 'Lỗi kinh điển! Đã gắn Card rời nhưng lại cắm dây HDMI lên Mainboard → Màn hình đen!'
+              : 'GPU khóa ngàm PCIe x16 chắc chắn, đủ nguồn PCIe và xuất hình qua cổng HDMI trên GPU.',
     },
   ];
 
@@ -155,7 +170,7 @@ export function evaluatePcAssembly(state: AssemblyState): BootResult {
     ezDebugLed = 'CPU';
   } else if (!installed.ram) {
     ezDebugLed = 'DRAM';
-  } else if (!installed.gpu || !state.gpuPowerPlugged || !state.hdmiInGpu) {
+  } else if (!installed.gpu || !state.gpuPowerPlugged || !state.hdmiPlugged || !state.hdmiInGpu) {
     ezDebugLed = 'VGA';
   } else if (!installed.nvme) {
     ezDebugLed = 'BOOT';
@@ -165,7 +180,9 @@ export function evaluatePcAssembly(state: AssemblyState): BootResult {
     missingParts.length === 0 &&
     hasPowerPath &&
     state.cpu8PinPlugged &&
+    state.wireCpuFanPlugged &&
     state.gpuPowerPlugged &&
+    state.hdmiPlugged &&
     state.hdmiInGpu &&
     state.thermalPasteApplied &&
     state.coolerPeelRemoved;

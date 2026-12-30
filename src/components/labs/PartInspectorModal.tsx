@@ -210,22 +210,39 @@ export function PartInspectorModal({ partId, state, onChangeState, onClose }: Pa
               )}
 
               {partId === 'cooler' && (
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <div className="font-bold text-slate-900 dark:text-white">
-                      Bóc tấm seal nilon trong suốt ở đáy tản nhiệt
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <div className="font-bold text-slate-900 dark:text-white">
+                        Bóc tấm seal nilon trong suốt ở đáy tản nhiệt
+                      </div>
+                      <div className="text-slate-500">Nếu quên bóc nilon, nhiệt độ CPU sẽ vọt lên 96°C+!</div>
                     </div>
-                    <div className="text-slate-500">Nếu quên bóc nilon, nhiệt độ CPU sẽ vọt lên 96°C+!</div>
+                    <button
+                      type="button"
+                      onClick={() => patch({ coolerPeelRemoved: !state.coolerPeelRemoved })}
+                      className={`px-3 py-2 rounded-xl font-bold shrink-0 ${
+                        state.coolerPeelRemoved ? 'bg-emerald-500 text-slate-950' : 'bg-amber-500 text-slate-950'
+                      }`}
+                    >
+                      {state.coolerPeelRemoved ? 'Đã bóc seal' : 'Chưa bóc (Lỗi!)'}
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => patch({ coolerPeelRemoved: !state.coolerPeelRemoved })}
-                    className={`px-3 py-2 rounded-xl font-bold shrink-0 ${
-                      state.coolerPeelRemoved ? 'bg-emerald-500 text-slate-950' : 'bg-amber-500 text-slate-950'
-                    }`}
-                  >
-                    {state.coolerPeelRemoved ? 'Đã bóc seal' : 'Chưa bóc (Lỗi!)'}
-                  </button>
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <div className="font-bold text-slate-900 dark:text-white">Cắm dây 4-Pin PWM vào chân CPU_FAN</div>
+                      <div className="text-slate-500">Cung cấp điện &amp; điều tốc cho quạt tháp tản nhiệt.</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => patch({ wireCpuFanPlugged: !state.wireCpuFanPlugged })}
+                      className={`px-3 py-2 rounded-xl font-bold shrink-0 ${
+                        state.wireCpuFanPlugged ? 'bg-emerald-500 text-slate-950' : 'bg-rose-600 text-white'
+                      }`}
+                    >
+                      {state.wireCpuFanPlugged ? 'Đã cắm CPU_FAN' : 'Chưa cắm dây quạt'}
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -330,7 +347,22 @@ export function PartInspectorModal({ partId, state, onChangeState, onClose }: Pa
                         state.gpuPowerPlugged ? 'bg-emerald-500 text-slate-950' : 'bg-rose-600 text-white'
                       }`}
                     >
-                      {state.gpuPowerPlugged ? 'Đã cắm 8-Pin PCIe' : 'Chưa cắm'}
+                      {state.gpuPowerPlugged ? 'Đã cắm 6+2 PCIe' : 'Chưa cắm'}
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="font-bold text-slate-900 dark:text-white">Cắm dây HDMI nối PC ra Màn hình ngoài</div>
+                      <div className="text-slate-500">Chưa gắn dây HDMI thì màn hình bên cạnh không lên hình.</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => patch({ hdmiPlugged: !state.hdmiPlugged })}
+                      className={`px-3 py-1.5 rounded-xl font-bold ${
+                        state.hdmiPlugged ? 'bg-emerald-500 text-slate-950' : 'bg-rose-600 text-white'
+                      }`}
+                    >
+                      {state.hdmiPlugged ? 'Đã cắm HDMI' : 'Chưa cắm HDMI'}
                     </button>
                   </div>
                   <div className="flex items-center justify-between gap-2">
@@ -340,7 +372,7 @@ export function PartInspectorModal({ partId, state, onChangeState, onClose }: Pa
                     </div>
                     <button
                       type="button"
-                      onClick={() => patch({ hdmiInGpu: !state.hdmiInGpu })}
+                      onClick={() => patch({ hdmiInGpu: !state.hdmiInGpu, hdmiPlugged: true })}
                       className={`px-3 py-1.5 rounded-xl font-bold ${
                         state.hdmiInGpu ? 'bg-emerald-500 text-slate-950' : 'bg-rose-600 text-white'
                       }`}

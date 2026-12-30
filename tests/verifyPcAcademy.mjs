@@ -82,6 +82,13 @@ async function verifyModules() {
     assert.equal(badHdmi.booted, false);
     assert.equal(badHdmi.ezDebugLed, 'VGA');
 
+    const missingCpuFan = evaluatePcAssembly({ ...getCompleteAssemblyState(), wireCpuFanPlugged: false });
+    assert.equal(missingCpuFan.booted, false);
+
+    const missingHdmiCable = evaluatePcAssembly({ ...getCompleteAssemblyState(), hdmiPlugged: false });
+    assert.equal(missingHdmiCable.booted, false);
+    assert.equal(missingHdmiCable.ezDebugLed, 'VGA');
+
     const badPeel = evaluatePcAssembly({ ...getCompleteAssemblyState(), coolerPeelRemoved: false });
     assert.ok(badPeel.tempC > 90 && !badPeel.booted);
 
