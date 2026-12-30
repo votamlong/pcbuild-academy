@@ -54,6 +54,7 @@ async function verifyModules() {
       getDefaultAssemblyState,
       getCompleteAssemblyState,
       evaluatePcAssembly,
+      evaluateWireDrop,
       checkPcCompatibility,
       TROUBLESHOOT_CASES,
     } = await import(pathToFileURL(path.join(tmpDir, 'pcCatalog.js')).href);
@@ -88,6 +89,13 @@ async function verifyModules() {
     const missingHdmiCable = evaluatePcAssembly({ ...getCompleteAssemblyState(), hdmiPlugged: false });
     assert.equal(missingHdmiCable.booted, false);
     assert.equal(missingHdmiCable.ezDebugLed, 'VGA');
+
+    assert.equal(evaluateWireDrop('wireCpu8Pin', 'wireGpuPcie').accepted, false);
+    assert.equal(evaluateWireDrop('wireCpu8Pin', 'wireCpu8Pin').accepted, true);
+    const hdmiMainWarn = evaluateWireDrop('wireHdmi', 'wireHdmiBoard');
+    assert.equal(hdmiMainWarn.accepted, true);
+    assert.equal(hdmiMainWarn.warning, true);
+    assert.equal(evaluateWireDrop('wireHdmi', 'wireHdmiGpu').warning, undefined);
 
     const badPeel = evaluatePcAssembly({ ...getCompleteAssemblyState(), coolerPeelRemoved: false });
     assert.ok(badPeel.tempC > 90 && !badPeel.booted);

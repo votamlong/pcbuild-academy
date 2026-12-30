@@ -21,12 +21,15 @@ import {
 } from 'lucide-react';
 import {
   evaluatePcAssembly,
+  evaluateWireDrop,
   getCompleteAssemblyState,
   getDefaultAssemblyState,
   type AssemblyPartId,
   type AssemblyState,
+  type SocketHoleId,
+  type WireActionId,
 } from '../../data/pcCatalog';
-import { buildPcScene3D, type PcPinAnchor } from './three/pcSceneBuilder';
+import { buildPcScene3D, type PcPinAnchor, type SocketHoleAnchor } from './three/pcSceneBuilder';
 import { PartInspectorModal } from './PartInspectorModal';
 
 interface ProjectedPartPin extends PcPinAnchor {
@@ -35,7 +38,11 @@ interface ProjectedPartPin extends PcPinAnchor {
   visible: boolean;
 }
 
-type WireActionId = 'wire24Pin' | 'wireCpu8Pin' | 'wireGpuPcie' | 'wireCpuFan' | 'wireFrontPanel' | 'wireHdmi';
+interface ProjectedSocketHole extends SocketHoleAnchor {
+  x: number;
+  y: number;
+  visible: boolean;
+}
 
 const HARDWARE_TRAY: { id: Exclude<AssemblyPartId, 'cables'>; name: string; shortDesc: string }[] = [
   { id: 'mainboard', name: '1. Mainboard B760M', shortDesc: 'Bo mạch chủ + VRM + CMOS + Khe PCIe' },
@@ -115,8 +122,12 @@ export default function PcBuilder3DLab({ onLabComplete }: { onLabComplete?: () =
   const [inspectPart, setInspectPart] = useState<AssemblyPartId | null>(null);
   const [draggedToken, setDraggedToken] = useState<string | null>(null);
   const [dragOverCase, setDragOverCase] = useState(false);
+  const [heldWire, setHeldWire] = useState<WireActionId | null>(null);
+  const [hoverHoleId, setHoverHoleId] = useState<SocketHoleId | null>(null);
+  const [wireFeedback, setWireFeedback] = useState<{ kind: 'ok' | 'warn' | 'err'; text: string } | null>(null);
   const [webglError, setWebglError] = useState(false);
   const [pins, setPins] = useState<ProjectedPartPin[]>([]);
+  const [socketHoles, setSocketHoles] = useState<ProjectedSocketHole[]>([]);
 
   const mountRef = useRef<HTMLDivElement | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
@@ -139,42 +150,56 @@ export default function PcBuilder3DLab({ onLabComplete }: { onLabComplete?: () =
     });
   };
 
-  const toggleWireSmart = (wireId: WireActionId, forcePlug = false) => {
+  const toggleWirePlug = (wireId: WireActionId, plugged: boolean, hdmiGpu = true) => {
     setPowerAttempted(false);
     setState((prev) => {
       const next = { ...prev, installed: { ...prev.installed } };
       switch (wireId) {
         case 'wire24Pin':
-          next.installed.cables = forcePlug ? true : !prev.installed.cables;
+          next.installed.cables = plugged;
           break;
         case 'wireCpu8Pin':
-          next.cpu8PinPlugged = forcePlug ? true : !prev.cpu8PinPlugged;
+          next.cpu8PinPlugged = plugged;
           break;
         case 'wireGpuPcie':
-          next.gpuPowerPlugged = forcePlug ? true : !prev.gpuPowerPlugged;
+          next.gpuPowerPlugged = plugged;
           break;
         case 'wireCpuFan':
-          next.wireCpuFanPlugged = forcePlug ? true : !prev.wireCpuFanPlugged;
+          next.wireCpuFanPlugged = plugged;
           break;
         case 'wireFrontPanel':
-          next.frontPanelWired = forcePlug ? true : !prev.frontPanelWired;
+          next.frontPanelWired = plugged;
           break;
         case 'wireHdmi':
-          next.hdmiPlugged = forcePlug ? true : !prev.hdmiPlugged;
-          next.hdmiInGpu = true;
+          next.hdmiPlugged = plugged;
+          next.hdmiInGpu = hdmiGpu;
           break;
       }
       return next;
     });
   };
 
-  const handleDropToken = (token: string) => {
+  const attemptPlugIntoHole = (wireId: WireActionId, targetHoleId: SocketHoleId) => {
+    const outcome = evaluateWireDrop(wireId, targetHoleId);
+    if (!outcome.accepted) {
+      setWireFeedback({ kind: 'err', text: outcome.message });
+      return;
+    }
+    toggleWirePlug(wireId, true, targetHoleId === 'wireHdmiGpu');
+    setHeldWire(null);
+    setWireFeedback({ kind: outcome.warning ? 'warn' : 'ok', text: outcome.message });
+  };
+
+  const handleDropTokenOnBackdrop = (token: string) => {
     if (!token) return;
     if (token.startsWith('wire:')) {
-      toggleWireSmart(token.replace('wire:', '') as WireActionId, true);
-    } else {
-      installPartSmart(token as Exclude<AssemblyPartId, 'cables'>);
+      setWireFeedback({
+        kind: 'err',
+        text: 'Chưa trúng lỗ cắm! Hãy kéo đầu dây thả TRỰC TIẾP vào vòng tròn Lỗ cắm đang phát sáng trên Mainboard / GPU / Mặt sau Case.',
+      });
+      return;
     }
+    installPartSmart(token as Exclude<AssemblyPartId, 'cables'>);
   };
 
   useEffect(() => {
@@ -201,13 +226,13 @@ export default function PcBuilder3DLab({ onLabComplete }: { onLabComplete?: () =
     scene.fog = new THREE.FogExp2(0x060b19, 0.015);
 
     const camera = new THREE.PerspectiveCamera(42, w / h, 0.1, 100);
-    camera.position.set(2.0, 4.2, 11.8);
+    camera.position.set(-4.2, 4.6, 11.6);
     cameraRef.current = camera;
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
-    controls.target.set(1.0, 2.75, -0.15);
+    controls.target.set(0.8, 2.7, -0.2);
     controls.minDistance = 4.2;
     controls.maxDistance = 20;
     controls.update();
@@ -282,6 +307,17 @@ export default function PcBuilder3DLab({ onLabComplete }: { onLabComplete?: () =
           };
         });
         setPins(projected);
+
+        const projectedHoles: ProjectedSocketHole[] = built.socketHoles.map((s) => {
+          const v = s.position.clone().project(camera);
+          return {
+            ...s,
+            x: (v.x * 0.5 + 0.5) * cw,
+            y: (-v.y * 0.5 + 0.5) * ch,
+            visible: v.z < 1 && v.x >= -1 && v.x <= 1 && v.y >= -1 && v.y <= 1,
+          };
+        });
+        setSocketHoles(projectedHoles);
       }
       frame += 1;
 
@@ -303,8 +339,8 @@ export default function PcBuilder3DLab({ onLabComplete }: { onLabComplete?: () =
     const ctrl = controlsRef.current;
     if (!cam || !ctrl) return;
     if (preset === 'desk') {
-      ctrl.target.set(1.0, 2.75, -0.15);
-      cam.position.set(2.0, 4.2, 11.8);
+      ctrl.target.set(0.8, 2.7, -0.2);
+      cam.position.set(-4.2, 4.6, 11.6);
     } else if (preset === 'inside') {
       ctrl.target.set(-0.7, 3.1, -0.2);
       cam.position.set(-0.3, 3.4, 7.2);
@@ -343,7 +379,11 @@ export default function PcBuilder3DLab({ onLabComplete }: { onLabComplete?: () =
     setState(getDefaultAssemblyState());
     setPowerAttempted(false);
     setBiosXmpOn(false);
+    setHeldWire(null);
+    setWireFeedback(null);
   };
+
+  const showSocketTargets = trayTab === 'wires' || heldWire !== null || Boolean(draggedToken?.startsWith('wire:'));
 
   const partsInstalledCount = HARDWARE_TRAY.filter((p) => state.installed[p.id]).length;
   const wiresPluggedCount = WIRE_TRAY.filter((w) => w.isPlugged(state)).length;
@@ -454,7 +494,7 @@ export default function PcBuilder3DLab({ onLabComplete }: { onLabComplete?: () =
             e.preventDefault();
             setDragOverCase(false);
             const raw = e.dataTransfer.getData('text/plain') || draggedToken || '';
-            handleDropToken(raw);
+            handleDropTokenOnBackdrop(raw);
             setDraggedToken(null);
           }}
           className={`xl:col-span-7 relative h-[460px] sm:h-[520px] rounded-2xl border-2 overflow-hidden bg-slate-950 transition ${
@@ -469,43 +509,98 @@ export default function PcBuilder3DLab({ onLabComplete }: { onLabComplete?: () =
             <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
           )}
 
-          {/* Projected Interactive Pins */}
+          {/* Projected Interactive Pins OR Socket Hole Drop Targets */}
           <div className="pointer-events-none absolute inset-0 overflow-hidden">
-            {pins.map((pin) => {
-              if (!pin.visible) return null;
-              const isWarn =
-                pin.sub.includes('!') ||
-                pin.sub.includes('Single') ||
-                pin.sub.includes('Thiếu') ||
-                pin.sub.includes('Chưa');
-              return (
-                <button
-                  key={pin.partId}
-                  type="button"
-                  onClick={() => setInspectPart(pin.partId)}
-                  style={{ left: `${pin.x}px`, top: `${pin.y}px`, transform: 'translate(-50%, -100%)' }}
-                  className={`pointer-events-auto absolute px-2 py-1 rounded-lg border text-left shadow-lg backdrop-blur-md transition hover:scale-105 ${
-                    isWarn
-                      ? 'bg-amber-950/90 border-amber-400 text-amber-100'
-                      : 'bg-slate-900/85 border-cyan-500/50 text-white'
-                  }`}
-                >
-                  <div className="flex items-center gap-1 text-[10px] font-bold whitespace-nowrap">
-                    <Settings className="w-2.5 h-2.5 text-sky-400" />
-                    {pin.label}
+            {!showSocketTargets &&
+              pins.map((pin) => {
+                if (!pin.visible) return null;
+                const isWarn =
+                  pin.sub.includes('!') ||
+                  pin.sub.includes('Single') ||
+                  pin.sub.includes('Thiếu') ||
+                  pin.sub.includes('Chưa');
+                return (
+                  <button
+                    key={pin.partId}
+                    type="button"
+                    onClick={() => setInspectPart(pin.partId)}
+                    style={{ left: `${pin.x}px`, top: `${pin.y}px`, transform: 'translate(-50%, -100%)' }}
+                    className={`pointer-events-auto absolute px-2 py-1 rounded-lg border text-left shadow-lg backdrop-blur-md transition hover:scale-105 ${
+                      isWarn
+                        ? 'bg-amber-950/90 border-amber-400 text-amber-100'
+                        : 'bg-slate-900/85 border-cyan-500/50 text-white'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1 text-[10px] font-bold whitespace-nowrap">
+                      <Settings className="w-2.5 h-2.5 text-sky-400" />
+                      {pin.label}
+                    </div>
+                    <div className={`text-[9px] whitespace-nowrap ${isWarn ? 'text-amber-300' : 'text-cyan-300'}`}>
+                      {pin.sub}
+                    </div>
+                  </button>
+                );
+              })}
+
+            {showSocketTargets &&
+              socketHoles.map((hole) => {
+                if (!hole.visible) return null;
+                const isHovered = hoverHoleId === hole.holeId;
+                return (
+                  <div
+                    key={hole.holeId}
+                    data-socket-hole={hole.holeId}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setHoverHoleId(hole.holeId);
+                    }}
+                    onDragLeave={() => setHoverHoleId((prev) => (prev === hole.holeId ? null : prev))}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setHoverHoleId(null);
+                      setDragOverCase(false);
+                      const raw = e.dataTransfer.getData('text/plain') || draggedToken || '';
+                      setDraggedToken(null);
+                      if (raw.startsWith('wire:')) {
+                        attemptPlugIntoHole(raw.replace('wire:', '') as WireActionId, hole.holeId);
+                      } else if (heldWire) {
+                        attemptPlugIntoHole(heldWire, hole.holeId);
+                      }
+                    }}
+                    onClick={() => {
+                      if (heldWire) {
+                        attemptPlugIntoHole(heldWire, hole.holeId);
+                      } else {
+                        setWireFeedback({
+                          kind: 'warn',
+                          text: `Đây là "${hole.label}" (${hole.shortHint}). Hãy chọn "Cầm đầu dây" hoặc kéo sợi dây bên phải thả thẳng vào lỗ này!`,
+                        });
+                      }
+                    }}
+                    style={{ left: `${hole.x}px`, top: `${hole.y}px`, transform: 'translate(-50%, -50%)' }}
+                    className={`pointer-events-auto absolute px-2 py-1 rounded-full border-2 text-center shadow-xl backdrop-blur-md transition cursor-pointer ${
+                      hole.plugged
+                        ? 'bg-emerald-950/90 border-emerald-400 text-emerald-200'
+                        : isHovered || heldWire
+                          ? 'bg-amber-500/95 border-white text-slate-950 scale-110 ring-4 ring-amber-400/50'
+                          : 'bg-slate-900/90 border-amber-400 text-amber-200 hover:scale-105'
+                    }`}
+                  >
+                    <div className="text-[10px] font-extrabold whitespace-nowrap leading-tight">
+                      {hole.plugged ? '✓ ' : '◎ '}
+                      {hole.label}
+                    </div>
                   </div>
-                  <div className={`text-[9px] whitespace-nowrap ${isWarn ? 'text-amber-300' : 'text-cyan-300'}`}>
-                    {pin.sub}
-                  </div>
-                </button>
-              );
-            })}
+                );
+              })}
           </div>
 
-          {dragOverCase && (
+          {dragOverCase && draggedToken && !draggedToken.startsWith('wire:') && (
             <div className="pointer-events-none absolute inset-0 bg-cyan-500/15 flex items-center justify-center">
               <div className="px-4 py-2 rounded-xl bg-slate-950/95 border border-cyan-400 text-cyan-300 text-sm font-bold shadow-2xl">
-                Thả vào đây để lắp / cắm dây vào Case 3D!
+                Thả vào đây để lắp linh kiện vào Case 3D!
               </div>
             </div>
           )}
@@ -604,26 +699,71 @@ export default function PcBuilder3DLab({ onLabComplete }: { onLabComplete?: () =
             </div>
           ) : (
             <div className="space-y-2 max-h-[385px] overflow-y-auto pr-1">
+              {socketHoles.length === 0 && (
+                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-700 dark:text-amber-300">
+                  Hãy lắp ít nhất <strong>Mainboard</strong> ở Tab Linh kiện để lộ ra các lỗ chân cắm dây trên bo mạch!
+                </div>
+              )}
+
+              {wireFeedback && (
+                <div
+                  className={`p-2.5 rounded-xl border text-xs font-medium ${
+                    wireFeedback.kind === 'ok'
+                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-200'
+                      : wireFeedback.kind === 'warn'
+                        ? 'bg-amber-500/15 border-amber-500/40 text-amber-800 dark:text-amber-200'
+                        : 'bg-rose-500/15 border-rose-500/40 text-rose-700 dark:text-rose-200'
+                  }`}
+                >
+                  {wireFeedback.text}
+                </div>
+              )}
+
+              {heldWire && (
+                <div className="p-2.5 rounded-xl bg-sky-500/15 border border-sky-500/40 text-xs text-sky-700 dark:text-sky-200 font-semibold flex items-center justify-between gap-2">
+                  <span>Đang cầm dây — hãy bấm vào đúng lỗ tròn ◎ trên mô hình 3D!</span>
+                  <button
+                    type="button"
+                    onClick={() => setHeldWire(null)}
+                    className="px-2 py-0.5 rounded bg-slate-800 text-white text-[10px]"
+                  >
+                    Thả tay
+                  </button>
+                </div>
+              )}
+
               {WIRE_TRAY.map((wire) => {
                 const plugged = wire.isPlugged(state);
+                const isHolding = heldWire === wire.id;
                 return (
                   <div
                     key={wire.id}
-                    draggable
+                    draggable={!plugged}
                     onDragStart={(e) => {
                       const tok = `wire:${wire.id}`;
                       setDraggedToken(tok);
+                      setHeldWire(wire.id);
                       e.dataTransfer.setData('text/plain', tok);
                     }}
                     onDragEnd={() => {
                       setDraggedToken(null);
+                      setHoverHoleId(null);
                       setDragOverCase(false);
                     }}
-                    onClick={() => toggleWireSmart(wire.id)}
-                    className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border transition cursor-pointer ${
+                    onClick={() => {
+                      if (plugged) {
+                        toggleWirePlug(wire.id, false);
+                        setWireFeedback({ kind: 'warn', text: `Đã rút ${wire.name} ra khỏi lỗ cắm.` });
+                      } else {
+                        setHeldWire(isHolding ? null : wire.id);
+                      }
+                    }}
+                    className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border transition cursor-grab active:cursor-grabbing ${
                       plugged
                         ? 'border-emerald-500/50 bg-emerald-500/10'
-                        : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-amber-400'
+                        : isHolding
+                          ? 'border-sky-500 bg-sky-500/15 ring-2 ring-sky-500/30'
+                          : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-amber-400'
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -635,10 +775,14 @@ export default function PcBuilder3DLab({ onLabComplete }: { onLabComplete?: () =
                     </div>
                     <span
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 ${
-                        plugged ? 'bg-emerald-500 text-slate-950' : 'bg-amber-500 text-slate-950'
+                        plugged
+                          ? 'bg-emerald-500 text-slate-950'
+                          : isHolding
+                            ? 'bg-sky-500 text-white'
+                            : 'bg-amber-500 text-slate-950'
                       }`}
                     >
-                      {plugged ? 'Đã cắm khít' : 'Cắm dây'}
+                      {plugged ? 'Rút dây' : isHolding ? 'Đang cầm...' : 'Kéo / Cầm dây'}
                     </span>
                   </div>
                 );

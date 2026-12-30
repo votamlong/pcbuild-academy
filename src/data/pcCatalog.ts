@@ -211,6 +211,90 @@ export function evaluatePcAssembly(state: AssemblyState): BootResult {
   return { booted, score, ezDebugLed, tempC, ramModeLabel, headline, checks };
 }
 
+export type WireActionId =
+  | 'wire24Pin'
+  | 'wireCpu8Pin'
+  | 'wireGpuPcie'
+  | 'wireCpuFan'
+  | 'wireFrontPanel'
+  | 'wireHdmi';
+
+export type SocketHoleId =
+  | 'wire24Pin'
+  | 'wireCpu8Pin'
+  | 'wireGpuPcie'
+  | 'wireCpuFan'
+  | 'wireFrontPanel'
+  | 'wireHdmiGpu'
+  | 'wireHdmiBoard';
+
+export interface WireDropOutcome {
+  accepted: boolean;
+  warning?: boolean;
+  message: string;
+}
+
+export function evaluateWireDrop(wireId: WireActionId, targetHoleId: SocketHoleId): WireDropOutcome {
+  if (wireId === 'wireHdmi') {
+    if (targetHoleId === 'wireHdmiGpu') {
+      return {
+        accepted: true,
+        message: 'Chính xác! Đã cắm dây HDMI vào cổng ngang trên Card đồ họa RTX → Màn hình sẽ nhận hình chuẩn!',
+      };
+    }
+    if (targetHoleId === 'wireHdmiBoard') {
+      return {
+        accepted: true,
+        warning: true,
+        message:
+          'Cảnh báo cắm nhầm cổng! Lỗ HDMI dọc trên Mainboard chỉ xuất hình nếu dùng CPU có iGPU; máy đang gắn Card rời nên màn hình sẽ báo NO SIGNAL!',
+      };
+    }
+    return {
+      accepted: false,
+      message: 'Đầu HDMI dẹt chỉ cắm được vào cổng xuất hình mặt sau Case (Card RTX hoặc Mainboard), không cắm vào khe nguồn!',
+    };
+  }
+
+  if (wireId === 'wireCpu8Pin' && targetHoleId === 'wireGpuPcie') {
+    return {
+      accepted: false,
+      message:
+        'NGUY HIỂM! Dây 8-Pin CPU (4+4) có cực +12V và Mass (GND) ĐẢO NGƯỢC với lỗ 6+2 Pin Card RTX — cố cắm sẽ gây chập cháy! Hãy kéo lên góc trên trái Mainboard.',
+    };
+  }
+
+  if (wireId === 'wireGpuPcie' && targetHoleId === 'wireCpu8Pin') {
+    return {
+      accepted: false,
+      message:
+        'KHÔNG CẮM VỪA! Dây 6+2 Pin PCIe dành riêng cho Card đồ họa RTX, không cắm vào lỗ 8-Pin CPU trên Mainboard!',
+    };
+  }
+
+  if (wireId === targetHoleId) {
+    const okMessages: Record<Exclude<WireActionId, 'wireHdmi'>, string> = {
+      wire24Pin: 'Chính xác! Đã cắm khít bó dây 24-Pin ATX bản to vào cạnh phải Mainboard.',
+      wireCpu8Pin: 'Chính xác! Đã cắm đầu 8-Pin CPU (4+4) vào góc trên trái nuôi bộ não CPU.',
+      wireGpuPcie: 'Chính xác! Đã cắm đầu 6+2 Pin PCIe vào cạnh trên Card đồ họa RTX.',
+      wireCpuFan: 'Chính xác! Đã cắm dây quạt 4-Pin PWM vào chân CPU_FAN ngay phía trên CPU.',
+      wireFrontPanel: 'Chính xác! Đã cắm cụm F_PANEL (PWR_SW/LED) & đầu xanh USB 3.0 vào góc dưới phải Mainboard.',
+    };
+    return { accepted: true, message: okMessages[wireId] };
+  }
+
+  const holeHints: Record<WireActionId, string> = {
+    wire24Pin: 'Dây 24-Pin ATX to nhất chỉ cắm vừa vào khe 24 lỗ dọc cạnh phải Mainboard!',
+    wireCpu8Pin: 'Dây 8-Pin CPU (4+4) cắm vào lỗ 8 chân ở góc trên cùng bên trái Mainboard!',
+    wireGpuPcie: 'Dây 8-Pin PCIe (6+2) cắm vào lỗ nguồn trên thân Card đồ họa RTX!',
+    wireCpuFan: 'Dây quạt 4-Pin PWM cắm vào chân nhỏ CPU_FAN ngay phía trên đế CPU!',
+    wireFrontPanel: 'Cụm dây nút nguồn F_PANEL & USB 3.0 cắm vào dãy chân kim góc dưới phải Mainboard!',
+    wireHdmi: 'Cáp màn hình HDMI cắm ra mặt sau Card đồ họa RTX!',
+  };
+
+  return { accepted: false, message: `Sai lỗ cắm! ${holeHints[wireId]}` };
+}
+
 // ==================== PART COMPATIBILITY & PSU CALCULATOR ====================
 export interface CpuOption {
   id: string;

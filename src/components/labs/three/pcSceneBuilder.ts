@@ -1,10 +1,18 @@
 import * as THREE from 'three';
-import type { AssemblyPartId, AssemblyState, BootResult } from '../../../data/pcCatalog';
+import type { AssemblyPartId, AssemblyState, BootResult, SocketHoleId } from '../../../data/pcCatalog';
 
 export interface PcPinAnchor {
   partId: AssemblyPartId;
   label: string;
   sub: string;
+  position: THREE.Vector3;
+}
+
+export interface SocketHoleAnchor {
+  holeId: SocketHoleId;
+  label: string;
+  shortHint: string;
+  plugged: boolean;
   position: THREE.Vector3;
 }
 
@@ -14,6 +22,7 @@ export interface BuiltPcScene {
   rgbMeshes: THREE.Mesh[];
   socketBeacons: THREE.Mesh[];
   anchors: PcPinAnchor[];
+  socketHoles: SocketHoleAnchor[];
 }
 
 function addBox(
@@ -288,6 +297,7 @@ export function buildPcScene3D(
   const rgbMeshes: THREE.Mesh[] = [];
   const socketBeacons: THREE.Mesh[] = [];
   const anchors: PcPinAnchor[] = [];
+  const socketHoles: SocketHoleAnchor[] = [];
 
   const { installed } = state;
   const powered = installed.psu && state.psuSwitchOn && installed.cables && state.frontPanelWired;
@@ -412,6 +422,49 @@ export function buildPcScene3D(
     if (!state.cpu8PinPlugged) addSocketBeacon(caseGrp, socketBeacons, -1.85, 5.12, boardZ + 0.28, 0x38bdf8);
     if (!state.frontPanelWired) addSocketBeacon(caseGrp, socketBeacons, 0.9, 1.72, boardZ + 0.24, 0xf59e0b);
     if (!state.wireCpuFanPlugged && installed.cooler) addSocketBeacon(caseGrp, socketBeacons, -0.35, 4.78, boardZ + 0.22, 0x22c55e);
+
+    // Rear Mainboard I/O vertical HDMI Port on outer rear wall
+    addBox(caseGrp, 0.14, 0.22, 0.14, 0x090d16, -2.9, 4.18, -0.35);
+
+    socketHoles.push(
+      {
+        holeId: 'wire24Pin',
+        label: 'Lỗ 24-Pin ATX',
+        shortHint: 'Cạnh phải Mainboard',
+        plugged: installed.cables,
+        position: new THREE.Vector3(caseX + 1.15, 3.9, boardZ + 0.25),
+      },
+      {
+        holeId: 'wireCpu8Pin',
+        label: 'Lỗ 8-Pin CPU',
+        shortHint: 'Góc trên trái Main',
+        plugged: state.cpu8PinPlugged,
+        position: new THREE.Vector3(caseX - 1.85, 5.14, boardZ + 0.25),
+      },
+      {
+        holeId: 'wireFrontPanel',
+        label: 'Chân F_PANEL',
+        shortHint: 'Nút nguồn góc dưới',
+        plugged: state.frontPanelWired,
+        position: new THREE.Vector3(caseX + 0.9, 1.72, boardZ + 0.22),
+      },
+      {
+        holeId: 'wireHdmiBoard',
+        label: 'HDMI Main (Trên)',
+        shortHint: 'Chỉ cho iGPU',
+        plugged: state.hdmiPlugged && !state.hdmiInGpu,
+        position: new THREE.Vector3(caseX - 2.9, 4.18, -0.35),
+      },
+    );
+    if (installed.cooler) {
+      socketHoles.push({
+        holeId: 'wireCpuFan',
+        label: 'Chân CPU_FAN',
+        shortHint: 'Quạt 4-Pin phía trên CPU',
+        plugged: state.wireCpuFanPlugged,
+        position: new THREE.Vector3(caseX - 0.35, 4.78, boardZ + 0.2),
+      });
+    }
 
     // EZ Debug 4 LEDs next to 24-Pin
     const ledMap: { key: BootResult['ezDebugLed']; yOff: number; col: number }[] = [
@@ -675,9 +728,26 @@ export function buildPcScene3D(
     );
     if (powered) rgbMeshes.push(gpuStrip);
 
-    // Rear Stainless Steel Bracket + Recessed HDMI Socket at X = -2.1..-2.85
+    // Rear Stainless Steel Bracket + Recessed GPU HDMI Port at X = -2.9
     addBox(caseGrp, 0.08, 0.48, 1.22, 0xe2e8f0, -2.08, 2.56, -0.22, { metalness: 0.95 });
-    addBox(caseGrp, 0.12, 0.11, 0.22, 0x090d16, -2.12, 2.56, -0.35);
+    addBox(caseGrp, 0.14, 0.14, 0.24, 0x090d16, -2.9, 2.56, -0.35);
+
+    socketHoles.push(
+      {
+        holeId: 'wireGpuPcie',
+        label: 'Lỗ 6+2 GPU',
+        shortHint: 'Nguồn phụ Card RTX',
+        plugged: state.gpuPowerPlugged,
+        position: new THREE.Vector3(caseX + 0.05, 2.86, 0.35),
+      },
+      {
+        holeId: 'wireHdmiGpu',
+        label: 'HDMI Card RTX (Dưới)',
+        shortHint: 'Cổng chuẩn xuất hình!',
+        plugged: state.hdmiPlugged && state.hdmiInGpu,
+        position: new THREE.Vector3(caseX - 2.9, 2.56, -0.35),
+      },
+    );
 
     // 2 Dual Axial GPU Fans
     createSpinningFan(caseGrp, spinningFans, rgbMeshes, 0.43, -1.42, 2.36, -0.22, 0, Math.PI / 2, 0x06b6d4, activeFans);
@@ -745,5 +815,5 @@ export function buildPcScene3D(
     });
   }
 
-  return { root, spinningFans, rgbMeshes, socketBeacons, anchors };
+  return { root, spinningFans, rgbMeshes, socketBeacons, anchors, socketHoles };
 }
