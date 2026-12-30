@@ -11,5 +11,12 @@
   },
   "build": {
     "command": "npm install && npm run build"
-  }
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "pcbuild-db",
+      "database_id": "6339af7b-5f4e-41fb-8165-9cf8f2fd4c10"
+    }
+  ]
 }
