@@ -179,6 +179,15 @@ const WIRE_ROUTE_GUIDE: Record<
   },
 };
 
+const MATCHING_HOLES_BY_WIRE: Record<WireActionId, SocketHoleId[]> = {
+  wire24Pin: ['wire24Pin'],
+  wireCpu8Pin: ['wireCpu8Pin'],
+  wireGpuPcie: ['wireGpuPcie'],
+  wireCpuFan: ['wireCpuFan'],
+  wireFrontPanel: ['wireFrontPanel'],
+  wireHdmi: ['wireHdmiGpu', 'wireHdmiBoard'],
+};
+
 export default function PcBuilder3DLab({ onLabComplete }: { onLabComplete?: () => void }) {
   const [state, setState] = useState<AssemblyState>(getDefaultAssemblyState);
   const [trayTab, setTrayTab] = useState<'parts' | 'wires'>('parts');
@@ -317,15 +326,15 @@ export default function PcBuilder3DLab({ onLabComplete }: { onLabComplete?: () =
     controls.addEventListener('change', saveCameraPose);
     controlsRef.current = controls;
 
-    const ambient = new THREE.AmbientLight(0xe2e8f0, 1.05);
+    const ambient = new THREE.AmbientLight(0xf1f5f9, 1.65);
     scene.add(ambient);
 
-    const frontKey = new THREE.DirectionalLight(0xffffff, 1.35);
+    const frontKey = new THREE.DirectionalLight(0xffffff, 1.65);
     frontKey.position.set(5, 10, 11);
     scene.add(frontKey);
 
-    const interiorLight = new THREE.PointLight(0x38bdf8, 1.45, 14);
-    interiorLight.position.set(0, 4.2, 2.8);
+    const interiorLight = new THREE.PointLight(0xf8fafc, 2.2, 18);
+    interiorLight.position.set(0, 3.8, 3.4);
     scene.add(interiorLight);
 
     const built = buildPcScene3D(state, bootResult, showSideGlass, heldWire);
@@ -677,6 +686,14 @@ export default function PcBuilder3DLab({ onLabComplete }: { onLabComplete?: () =
               socketHoles.map((hole) => {
                 if (!hole.visible) return null;
                 const isHovered = hoverHoleId === hole.holeId;
+                const activeWire =
+                  heldWire ||
+                  (draggedToken?.startsWith('wire:') ? (draggedToken.replace('wire:', '') as WireActionId) : null);
+                const matchesHeld = activeWire ? MATCHING_HOLES_BY_WIRE[activeWire]?.includes(hole.holeId) : false;
+                const isIdealTarget = Boolean(matchesHeld && hole.holeId !== 'wireHdmiBoard');
+                const isWrongHdmi = Boolean(matchesHeld && hole.holeId === 'wireHdmiBoard');
+                const dimmed = Boolean(activeWire && !matchesHeld);
+
                 return (
                   <div
                     key={hole.holeId}
@@ -706,27 +723,97 @@ export default function PcBuilder3DLab({ onLabComplete }: { onLabComplete?: () =
                       } else {
                         setWireFeedback({
                           kind: 'warn',
-                          text: `Đây là "${hole.label}" (${hole.shortHint}). Hãy chọn "Cầm đầu dây" hoặc kéo sợi dây bên phải thả thẳng vào lỗ này!`,
+                          text: `Đây là "${hole.label}" (${hole.shortHint}). Hãy chọn một sợi dây ở thanh trên hoặc bên phải rồi bấm thẳng vào vòng tròn này!`,
                         });
                       }
                     }}
                     style={{ left: `${hole.x}px`, top: `${hole.y}px`, transform: 'translate(-50%, -50%)' }}
-                    className={`pointer-events-auto absolute px-2 py-1 rounded-full border-2 text-center shadow-xl backdrop-blur-md transition cursor-pointer ${
-                      hole.plugged
-                        ? 'bg-emerald-950/90 border-emerald-400 text-emerald-200'
-                        : isHovered || heldWire
-                          ? 'bg-amber-500/95 border-white text-slate-950 scale-110 ring-4 ring-amber-400/50'
-                          : 'bg-slate-900/90 border-amber-400 text-amber-200 hover:scale-105'
+                    className={`pointer-events-auto absolute flex flex-col items-center cursor-pointer transition ${
+                      dimmed ? 'opacity-50 scale-90 hover:opacity-95' : 'z-10'
                     }`}
                   >
-                    <div className="text-[10px] font-extrabold whitespace-nowrap leading-tight">
-                      {hole.plugged ? '✓ ' : '◎ '}
-                      {hole.label}
+                    {/* Label sits ABOVE the hollow crosshair so real 3D socket holes remain 100% visible! */}
+                    <div
+                      className={`mb-1 px-2 py-0.5 rounded-md border text-[10px] font-extrabold whitespace-nowrap shadow-lg backdrop-blur-md ${
+                        hole.plugged
+                          ? 'bg-emerald-950/95 border-emerald-400 text-emerald-200'
+                          : isIdealTarget
+                            ? 'bg-emerald-400 border-white text-slate-950 animate-bounce shadow-emerald-500/40'
+                            : isWrongHdmi
+                              ? 'bg-amber-400 border-white text-slate-950'
+                              : isHovered
+                                ? 'bg-amber-400 border-white text-slate-950'
+                                : 'bg-slate-950/90 border-amber-400/80 text-amber-200'
+                      }`}
+                    >
+                      {hole.plugged
+                        ? `✓ ${hole.label}`
+                        : isIdealTarget
+                          ? `👉 BẤM CẮM VÀO ĐÂY: ${hole.label}`
+                          : isWrongHdmi
+                            ? `⚠ ${hole.label} (Bỏ qua nếu có RTX)`
+                            : hole.label}
+                    </div>
+
+                    {/* Transparent Crosshair Ring revealing real 3D pin holes inside */}
+                    <div
+                      className={`rounded-full border-2 flex items-center justify-center transition ${
+                        hole.plugged
+                          ? 'w-7 h-7 border-emerald-400/70 bg-emerald-500/10'
+                          : isIdealTarget || isHovered
+                            ? 'w-11 h-11 border-emerald-400 bg-emerald-400/15 ring-4 ring-emerald-400/50 animate-pulse'
+                            : isWrongHdmi
+                              ? 'w-10 h-10 border-amber-400 border-dashed bg-amber-400/10'
+                              : 'w-9 h-9 border-amber-400 border-dashed bg-transparent hover:scale-110'
+                      }`}
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          hole.plugged ? 'bg-emerald-400' : isIdealTarget ? 'bg-emerald-300' : 'bg-amber-300'
+                        }`}
+                      />
                     </div>
                   </div>
                 );
               })}
           </div>
+
+          {/* Floating Quick Wire Selector Strip right inside Top of 3D Canvas when in Wiring Tab */}
+          {trayTab === 'wires' && socketHoles.length > 0 && (
+            <div className="pointer-events-auto absolute top-2.5 left-2.5 right-2.5 flex flex-wrap items-center gap-1.5 rounded-xl bg-slate-950/85 border border-slate-700/80 px-2.5 py-2 backdrop-blur-md shadow-xl">
+              <span className="text-[10px] font-bold text-amber-300 mr-1">Chọn dây cần cắm:</span>
+              {WIRE_TRAY.map((wire, wIdx) => {
+                const plugged = wire.isPlugged(state);
+                const isHolding = heldWire === wire.id;
+                return (
+                  <button
+                    key={wire.id}
+                    type="button"
+                    onClick={() => {
+                      if (plugged) {
+                        toggleWirePlug(wire.id, false);
+                        setWireFeedback({ kind: 'warn', text: `Đã rút ${wire.name} ra khỏi lỗ cắm.` });
+                      } else {
+                        const nextWire = isHolding ? null : wire.id;
+                        setHeldWire(nextWire);
+                        if (nextWire) focusWireCamera(nextWire);
+                      }
+                    }}
+                    className={`px-2 py-1 rounded-lg text-[10px] font-bold transition border ${
+                      plugged
+                        ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                        : isHolding
+                          ? 'bg-sky-500 border-white text-white ring-2 ring-sky-400/60'
+                          : 'bg-slate-900 border-slate-700 text-slate-200 hover:border-amber-400'
+                    }`}
+                  >
+                    {plugged ? '✓ ' : `${wIdx + 1}. `}
+                    {wire.name.replace(/^Dây \d+: (Cáp |Cụm )?/, '')}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           {dragOverCase && draggedToken && !draggedToken.startsWith('wire:') && (
             <div className="pointer-events-none absolute inset-0 bg-cyan-500/15 flex items-center justify-center">

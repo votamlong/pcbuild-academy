@@ -66,11 +66,11 @@ function createPcbTexture(): THREE.CanvasTexture {
   canvas.width = 512;
   canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#0a1220';
+  ctx.fillStyle = '#13223b';
   ctx.fillRect(0, 0, 512, 512);
 
   // Subtle copper circuit traces between CPU, RAM and PCIe zones
-  ctx.strokeStyle = 'rgba(56, 189, 248, 0.22)';
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.28)';
   ctx.lineWidth = 2;
   for (let i = 0; i < 24; i += 1) {
     ctx.beginPath();
@@ -79,7 +79,7 @@ function createPcbTexture(): THREE.CanvasTexture {
     ctx.lineTo(360, 140 + i * 4);
     ctx.stroke();
   }
-  ctx.strokeStyle = 'rgba(245, 158, 11, 0.24)';
+  ctx.strokeStyle = 'rgba(245, 158, 11, 0.26)';
   for (let i = 0; i < 16; i += 1) {
     ctx.beginPath();
     ctx.moveTo(120 + i * 4, 210);
@@ -87,12 +87,36 @@ function createPcbTexture(): THREE.CanvasTexture {
     ctx.lineTo(220 + i * 4, 355);
     ctx.stroke();
   }
+
+  // Real White Silkscreen Connector Boxes & Port Names aligned with 3D headers!
+  ctx.fillStyle = '#e2e8f0';
+  ctx.font = 'bold 14px monospace';
+  ctx.fillText('8P CPU →', 16, 56);
+  ctx.fillText('CPU_FAN', 240, 48);
+  ctx.fillText('A1  A2  B1  B2', 330, 50);
+
+  ctx.strokeStyle = '#fbbf24';
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(465, 138, 38, 112);
+  ctx.fillStyle = '#fbbf24';
+  ctx.fillText('ATX 24P →', 376, 198);
+
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillText('USB3 →', 402, 366);
+
+  ctx.strokeStyle = '#f59e0b';
+  ctx.strokeRect(408, 474, 80, 32);
+  ctx.fillStyle = '#fbbf24';
+  ctx.fillText('F_PANEL', 416, 466);
+
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillText('M.2 NVMe', 176, 336);
+  ctx.fillText('PCIe x16 (RTX)', 130, 398);
+
   // Silkscreen branding
-  ctx.fillStyle = 'rgba(148, 163, 184, 0.5)';
-  ctx.font = 'bold 22px monospace';
-  ctx.fillText('B760M PRO DDR5', 300, 445);
-  ctx.font = '14px monospace';
-  ctx.fillText('PCBUILD SERIES', 300, 470);
+  ctx.fillStyle = 'rgba(226, 232, 240, 0.45)';
+  ctx.font = 'bold 20px monospace';
+  ctx.fillText('B760M PRO DDR5', 22, 465);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -351,12 +375,23 @@ function addRoutingGuide(
     const pt = curve.getPointAt(t);
     const bead = new THREE.Mesh(
       beadGeo,
-      new THREE.MeshBasicMaterial({ color: i === steps ? 0x22c55e : color, transparent: true, opacity: 0.9 }),
+      new THREE.MeshBasicMaterial({ color: i === steps ? 0x22c55e : color, transparent: true, opacity: 0.92 }),
     );
     bead.position.copy(pt);
     parent.add(bead);
     guideBeads.push(bead);
   }
+
+  // Target Pointer Cone pointing directly into the final destination socket!
+  const end = points[points.length - 1];
+  const pointer = new THREE.Mesh(
+    new THREE.ConeGeometry(0.14, 0.34, 16),
+    new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.95 }),
+  );
+  pointer.rotation.x = -Math.PI / 2;
+  pointer.position.set(end.x, end.y, end.z + 0.34);
+  parent.add(pointer);
+  guideBeads.push(pointer);
 }
 
 export function buildPcScene3D(
@@ -484,21 +519,24 @@ export function buildPcScene3D(
     // M.2 Key-M Socket
     addBox(caseGrp, 0.95, 0.28, 0.08, 0x334155, -0.75, 3.08, boardZ + 0.08);
 
-    // Molded Header Housings with real visible pin-holes & protruding brass pins!
-    // 24-Pin ATX (2 cols x 12 rows right edge)
-    addBox(caseGrp, 0.22, 0.78, 0.24, 0x090d16, 1.15, 3.9, boardZ + 0.15);
-    addSocketPinGrid(caseGrp, 1.15, 3.9, boardZ + 0.27, 2, 12, 0.075, 0.058, 0xf59e0b, true);
-    // 8-Pin CPU EPS (4 cols x 2 rows top-left)
-    addBox(caseGrp, 0.44, 0.22, 0.24, 0x090d16, -1.85, 5.12, boardZ + 0.15);
-    addSocketPinGrid(caseGrp, -1.85, 5.12, boardZ + 0.27, 4, 2, 0.088, 0.08, 0x38bdf8, true);
+    // High-contrast Molded Header Housings with real visible pin-holes & brass pins!
+    // 24-Pin ATX (2 cols x 12 rows right edge — cream-slate collar so holes stand out!)
+    addBox(caseGrp, 0.28, 0.84, 0.22, 0xe2e8f0, 1.15, 3.9, boardZ + 0.13);
+    addBox(caseGrp, 0.22, 0.78, 0.25, 0x0f172a, 1.15, 3.9, boardZ + 0.15);
+    addSocketPinGrid(caseGrp, 1.15, 3.9, boardZ + 0.28, 2, 12, 0.075, 0.058, 0xfacc15, true);
+    // 8-Pin CPU EPS (4 cols x 2 rows top-left — bright sky rim)
+    addBox(caseGrp, 0.5, 0.28, 0.22, 0x38bdf8, -1.85, 5.12, boardZ + 0.13);
+    addBox(caseGrp, 0.44, 0.22, 0.25, 0x0f172a, -1.85, 5.12, boardZ + 0.15);
+    addSocketPinGrid(caseGrp, -1.85, 5.12, boardZ + 0.28, 4, 2, 0.088, 0.08, 0xfacc15, true);
     // CPU_FAN 4-Pin male metal header
-    addBox(caseGrp, 0.3, 0.12, 0.14, 0xe2e8f0, -0.35, 4.78, boardZ + 0.11);
-    addSocketPinGrid(caseGrp, -0.35, 4.78, boardZ + 0.17, 4, 1, 0.062, 0.06, 0xfacc15, false);
+    addBox(caseGrp, 0.32, 0.14, 0.14, 0xf8fafc, -0.35, 4.78, boardZ + 0.11);
+    addSocketPinGrid(caseGrp, -0.35, 4.78, boardZ + 0.17, 4, 1, 0.065, 0.06, 0xfacc15, false);
     // F_PANEL 9-Pin color-coded male pins (bottom-right)
-    addBox(caseGrp, 0.5, 0.18, 0.14, 0x1e293b, 0.9, 1.72, boardZ + 0.11);
-    addSocketPinGrid(caseGrp, 0.9, 1.72, boardZ + 0.17, 5, 2, 0.085, 0.065, 0xf59e0b, false);
+    addBox(caseGrp, 0.54, 0.22, 0.14, 0xf59e0b, 0.9, 1.72, boardZ + 0.11);
+    addBox(caseGrp, 0.48, 0.16, 0.15, 0x1e293b, 0.9, 1.72, boardZ + 0.12);
+    addSocketPinGrid(caseGrp, 0.9, 1.72, boardZ + 0.18, 5, 2, 0.085, 0.065, 0xfacc15, false);
     // Blue USB 3.0 19-Pin header
-    addBox(caseGrp, 0.18, 0.48, 0.18, 0x0284c7, 1.15, 2.7, boardZ + 0.14);
+    addBox(caseGrp, 0.2, 0.5, 0.18, 0x0ea5e9, 1.15, 2.7, boardZ + 0.14);
     addSocketPinGrid(caseGrp, 1.15, 2.7, boardZ + 0.22, 2, 6, 0.065, 0.065, 0xe2e8f0, false);
 
     // Glowing Target Beacons when wires are NOT plugged yet!
