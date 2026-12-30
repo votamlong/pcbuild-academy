@@ -12,6 +12,7 @@ import {
   Monitor,
   Power,
   RotateCcw,
+  Search,
   Settings,
   Sparkles,
   Wrench,
@@ -31,6 +32,7 @@ import {
 } from '../../data/pcCatalog';
 import { buildPcScene3D, type PcPinAnchor, type SocketHoleAnchor } from './three/pcSceneBuilder';
 import { PartInspectorModal } from './PartInspectorModal';
+import type { InspectTargetId } from './PhysicalDiagramSvg';
 
 interface ProjectedPartPin extends PcPinAnchor {
   x: number;
@@ -119,7 +121,7 @@ export default function PcBuilder3DLab({ onLabComplete }: { onLabComplete?: () =
   const [showSideGlass, setShowSideGlass] = useState(false);
   const [powerAttempted, setPowerAttempted] = useState(false);
   const [biosXmpOn, setBiosXmpOn] = useState(false);
-  const [inspectPart, setInspectPart] = useState<AssemblyPartId | null>(null);
+  const [inspectPart, setInspectPart] = useState<InspectTargetId | null>(null);
   const [draggedToken, setDraggedToken] = useState<string | null>(null);
   const [dragOverCase, setDragOverCase] = useState(false);
   const [heldWire, setHeldWire] = useState<WireActionId | null>(null);
@@ -773,17 +775,30 @@ export default function PcBuilder3DLab({ onLabComplete }: { onLabComplete?: () =
                         <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{wire.plugDesc}</div>
                       </div>
                     </div>
-                    <span
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 ${
-                        plugged
-                          ? 'bg-emerald-500 text-slate-950'
-                          : isHolding
-                            ? 'bg-sky-500 text-white'
-                            : 'bg-amber-500 text-slate-950'
-                      }`}
-                    >
-                      {plugged ? 'Rút dây' : isHolding ? 'Đang cầm...' : 'Kéo / Cầm dây'}
-                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setInspectPart(wire.id);
+                        }}
+                        title="Xem hình vật lý các lỗ chân cắm của dây này"
+                        className="px-2 py-1 rounded-lg bg-slate-900 dark:bg-slate-800 hover:bg-sky-500 text-sky-300 hover:text-white text-[11px] font-bold inline-flex items-center gap-1 transition"
+                      >
+                        <Search className="w-3 h-3" /> Soi lỗ
+                      </button>
+                      <span
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 ${
+                          plugged
+                            ? 'bg-emerald-500 text-slate-950'
+                            : isHolding
+                              ? 'bg-sky-500 text-white'
+                              : 'bg-amber-500 text-slate-950'
+                        }`}
+                      >
+                        {plugged ? 'Rút dây' : isHolding ? 'Đang cầm...' : 'Kéo / Cầm'}
+                      </span>
+                    </div>
                   </div>
                 );
               })}

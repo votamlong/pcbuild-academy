@@ -7,22 +7,22 @@ import {
   HardDrive,
   Info,
   MemoryStick,
-  Monitor,
   Power,
   Wrench,
   X,
 } from 'lucide-react';
-import type { AssemblyPartId, AssemblyState } from '../../data/pcCatalog';
+import type { AssemblyPartId, AssemblyState, WireActionId } from '../../data/pcCatalog';
+import { PhysicalDiagramSvg, type InspectTargetId } from './PhysicalDiagramSvg';
 
 interface PartInspectorModalProps {
-  partId: AssemblyPartId | null;
+  partId: InspectTargetId | null;
   state: AssemblyState;
   onChangeState: (next: AssemblyState) => void;
   onClose: () => void;
 }
 
 const PART_INFO: Record<
-  AssemblyPartId,
+  InspectTargetId,
   { title: string; spec: string; kidGuide: string; connectorHint: string }
 > = {
   mainboard: {
@@ -73,6 +73,42 @@ const PART_INFO: Record<
     kidGuide: 'Chuyên xử lý hình ảnh 3D, Render Video và AI. Dây màn hình HDMI bắt buộc cắm vào Card rời này!',
     connectorHint: 'Kiểm tra đủ 3 việc: Vào khít khe PCIe x16 + Cắm dây 8-Pin PCIe + Cắm HDMI vào GPU.',
   },
+  wire24Pin: {
+    title: 'Cáp Nguồn Chính 24-Pin ATX (Bản to nhất)',
+    spec: '2 Hàng × 12 Lỗ • Ngàm khóa nhựa bên hông • Đường điện +12V, +5V, +3.3V, PSON',
+    kidGuide: 'Đây là sợi dây to nhất trong máy tính, cấp nguồn nuôi toàn bộ Mainboard, khe RAM và khe M.2.',
+    connectorHint: 'Hướng mặt có ngàm khóa quay ra mép ngoài Mainboard rồi ấn chặt dọc khe 24-Pin bên phải.',
+  },
+  wireCpu8Pin: {
+    title: 'Cáp Nguồn CPU EPS 8-Pin (Tách đôi 4+4 Pin)',
+    spec: 'Hàng trên +12V Vàng • Hàng dưới GND Đen • Cắm góc trên trái Mainboard',
+    kidGuide: 'Cung cấp dòng điện khỏe riêng cho CPU. Nếu quên sợi này máy bật quạt nhưng đèn CPU đỏ rực!',
+    connectorHint: 'Lỗ vuông/vát ở hàng trên khác hoàn toàn cáp 6+2 VGA — KHÔNG bao giờ cố ép cắm nhầm!',
+  },
+  wireGpuPcie: {
+    title: 'Cáp Nguồn Card Đồ họa 8-Pin PCIe (Tách 6+2 Pin)',
+    spec: 'Hàng trên GND • Hàng dưới +12V (Ngược cực 4+4 CPU!) • Cắm cạnh trên RTX',
+    kidGuide: 'Cung cấp thêm 150W điện cho Card RTX 4060 khi khe PCIe x16 chỉ cấp tối đa 75W.',
+    connectorHint: 'Gộp nhánh 2-pin khớp ngàm bên hông cụm 6-pin rồi cắm vào đầu Card RTX.',
+  },
+  wireCpuFan: {
+    title: 'Dây Quạt Tản nhiệt CPU 4-Pin PWM',
+    spec: '4 Lỗ nhỏ (GND, +12V, Tacho RPM, PWM Control) • Gờ trượt chống ngược',
+    kidGuide: 'Giúp quạt tháp tản nhiệt quay nhanh/chậm tự động theo độ nóng của CPU.',
+    connectorHint: 'Cắm đúng vào 4 chân nhỏ có gờ nhựa ngay cạnh trên Socket CPU (CPU_FAN).',
+  },
+  wireFrontPanel: {
+    title: 'Cụm Dây Mặt trước Case (9-Pin F_PANEL & USB 3.0)',
+    spec: 'PWR_SW (Không cực) • RESET_SW • PLED+/HDD_LED+ • USB 3.0 19-Pin Xanh dương',
+    kidGuide: 'Truyền tín hiệu từ nút bấm Power ngoài vỏ Case vào đánh thức Mainboard.',
+    connectorHint: 'Cắm vào cụm pin góc dưới bên phải Mainboard (Chân 10 khuyết để định vị chiều).',
+  },
+  wireHdmi: {
+    title: 'Cáp Xuất Hình Màn hình HDMI (19-Pin Hình Thang)',
+    spec: 'Đầu cắm hình thang vát 2 góc dưới • Truyền hình ảnh 4K + Âm thanh ra Màn hình',
+    kidGuide: 'Sợi dây dẫn hình ảnh từ máy tính ra màn hình. Trên PC có VGA rời phải cắm xuống Card RTX!',
+    connectorHint: 'Cắm ở cổng ngang phía dưới (Card RTX); cắm nhầm lên lỗ Mainboard sẽ bị NO SIGNAL!',
+  },
 };
 
 export function PartInspectorModal({ partId, state, onChangeState, onClose }: PartInspectorModalProps) {
@@ -80,7 +116,18 @@ export function PartInspectorModal({ partId, state, onChangeState, onClose }: Pa
   if (!partId) return null;
 
   const info = PART_INFO[partId];
-  const isInstalled = state.installed[partId];
+  const isWireTarget = partId.startsWith('wire');
+  const wirePluggedState: Record<WireActionId, boolean> = {
+    wire24Pin: state.installed.cables,
+    wireCpu8Pin: state.cpu8PinPlugged,
+    wireGpuPcie: state.gpuPowerPlugged,
+    wireCpuFan: state.wireCpuFanPlugged,
+    wireFrontPanel: state.frontPanelWired,
+    wireHdmi: state.hdmiPlugged,
+  };
+  const isInstalled = isWireTarget
+    ? wirePluggedState[partId as WireActionId]
+    : state.installed[partId as AssemblyPartId];
 
   const patch = (fields: Partial<AssemblyState>) => {
     onChangeState({ ...state, ...fields });
@@ -88,7 +135,7 @@ export function PartInspectorModal({ partId, state, onChangeState, onClose }: Pa
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-3 sm:p-5">
-      <div className="w-full max-w-2xl rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden">
+      <div className="w-full max-w-3xl max-h-[92vh] flex flex-col rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between gap-3 px-5 py-4 bg-slate-950 text-white border-b border-slate-800">
           <div className="flex items-center gap-3">
@@ -98,7 +145,9 @@ export function PartInspectorModal({ partId, state, onChangeState, onClose }: Pa
               {partId === 'nvme' && <HardDrive className="w-5 h-5" />}
               {partId === 'psu' && <Power className="w-5 h-5" />}
               {partId === 'cables' && <Cable className="w-5 h-5" />}
-              {partId === 'gpu' && <Monitor className="w-5 h-5" />}
+              {(partId === 'gpu' || isWireTarget) && (
+                <Cable className="w-5 h-5" />
+              )}
               {(partId === 'mainboard' || partId === 'cooler') && <Wrench className="w-5 h-5" />}
             </div>
             <div>
@@ -117,7 +166,7 @@ export function PartInspectorModal({ partId, state, onChangeState, onClose }: Pa
           </button>
         </div>
 
-        <div className="p-5 space-y-4">
+        <div className="p-5 space-y-4 overflow-y-auto flex-1">
           {/* Plain Vietnamese Explanation for Kids */}
           <div className="p-3.5 rounded-2xl bg-sky-500/10 border border-sky-500/25 text-xs text-slate-700 dark:text-sky-100 flex items-start gap-2.5">
             <Info className="w-4 h-4 text-sky-500 shrink-0 mt-0.5" />
@@ -158,35 +207,47 @@ export function PartInspectorModal({ partId, state, onChangeState, onClose }: Pa
           </div>
 
           {customTab === 'inspect' ? (
-            <div className="rounded-2xl bg-slate-950 border border-slate-800 p-4 text-white space-y-3 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-slate-300">Tình trạng trong Thùng máy 3D:</span>
-                <span
-                  className={`px-2.5 py-1 rounded-full font-bold ${
-                    isInstalled ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'
-                  }`}
-                >
-                  {isInstalled ? 'Đã gắn vào Case 3D' : 'Chưa gắn vào Case'}
-                </span>
-              </div>
+            <div className="space-y-3 text-xs">
+              <PhysicalDiagramSvg target={partId} state={state} />
 
-              <div className="flex flex-wrap gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() =>
-                    onChangeState({
-                      ...state,
-                      installed: { ...state.installed, [partId]: !isInstalled },
-                    })
-                  }
-                  className={`px-4 py-2 rounded-xl font-bold text-xs transition ${
-                    isInstalled
-                      ? 'bg-rose-600 hover:bg-rose-500 text-white'
-                      : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
-                  }`}
-                >
-                  {isInstalled ? 'Tháo linh kiện khỏi Case' : 'Lắp ngay vào Thùng Case 3D'}
-                </button>
+              <div className="rounded-2xl bg-slate-950 border border-slate-800 p-4 text-white flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="font-semibold text-slate-300">
+                    {isWireTarget ? 'Trạng thái cắm dây vào lỗ:' : 'Tình trạng trong Thùng máy 3D:'}
+                  </div>
+                  <span
+                    className={`mt-1 inline-block px-2.5 py-1 rounded-full font-bold ${
+                      isInstalled ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'
+                    }`}
+                  >
+                    {isInstalled
+                      ? isWireTarget
+                        ? 'Đã cắm khít vào lỗ trên Case 3D'
+                        : 'Đã gắn vào Case 3D'
+                      : isWireTarget
+                        ? 'Chưa cắm dây này'
+                        : 'Chưa gắn vào Case'}
+                  </span>
+                </div>
+
+                {!isWireTarget && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onChangeState({
+                        ...state,
+                        installed: { ...state.installed, [partId]: !isInstalled },
+                      })
+                    }
+                    className={`px-4 py-2 rounded-xl font-bold text-xs transition ${
+                      isInstalled
+                        ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                        : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+                    }`}
+                  >
+                    {isInstalled ? 'Tháo linh kiện khỏi Case' : 'Lắp ngay vào Thùng Case 3D'}
+                  </button>
+                )}
               </div>
             </div>
           ) : (
